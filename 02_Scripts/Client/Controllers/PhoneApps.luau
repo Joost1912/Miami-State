@@ -1360,6 +1360,116 @@ local function openContacts()
 end
 
 -- Start: Open-Funktionen der Handy-Apps ersetzen ----------------------------------------------------------
+-- KRIMINELL (Prompt 15): Sterne, Restzeit, Schwarzgeld, Beutewert, Auszahlungsstatus - nur echte Serverdaten
+local crimeConn
+local function openCrime()
+	local UI, T, F = ctx.UI, ctx.UI.Theme, ctx.Format
+	local RED = Color3.fromRGB(120, 24, 36)
+	local content = H.appHeader("Kriminell", RED)
+	if crimeConn then
+		crimeConn:Disconnect()
+		crimeConn = nil
+	end
+	local CrimeC = ctx.Controllers.Crime
+	local r = ctx.Request("Crime.Status", nil, true)
+	if r.ok and r.data then
+		CrimeC.Wanted(ctx, r.data)
+	end
+	-- Kopf: Sterne
+	local head = H.card(content, 92)
+	local stars = UI.new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34), Font = T.FontBlack, TextSize = 30, TextColor3 = Color3.fromRGB(255, 214, 90), TextXAlignment = Enum.TextXAlignment.Left, Text = "", Parent = head })
+	local lvlName = UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 36), Size = UDim2.new(1, 0, 0, 16), Font = T.FontBold, TextSize = 13, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Left, Text = "", Parent = head })
+	local timeLbl = UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 54), Size = UDim2.new(1, 0, 0, 16), Font = T.Font, TextSize = 12, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Left, Text = "", Parent = head })
+	-- Zahlen
+	local function stat(title)
+		local f = H.card(content, 52)
+		UI.new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 13), Font = T.FontBold, TextSize = 10, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Left, Text = title, Parent = f })
+		return UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 14), Size = UDim2.new(1, 0, 0, 20), Font = T.FontBlack, TextSize = 17, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Left, Text = "", Parent = f })
+	end
+	local blackLbl = stat("SCHWARZGELD (GESPERRT)")
+	local lootLbl = stat("BEUTE IM INVENTAR (SCHAETZWERT)")
+	local payLbl = stat("AUSZAHLUNG")
+	local totalLbl = stat("BISHER ILLEGAL VERDIENT")
+	H.small(content, "Einnahmen waehrend einer Fahndung werden als Schwarzgeld gefuehrt. Erlischt die Fahndung, wird es automatisch aufs Konto gebucht. Bei Festnahme wird es beschlagnahmt. Schmuck und Gold nimmt nur ein Hehler.", 11)
+	local ledger = H.card(content, 0)
+	ledger.AutomaticSize = Enum.AutomaticSize.Y
+	UI.list(ledger, 3)
+
+	local function render()
+		if not content.Parent then
+			return false
+		end
+		local w = CrimeC.Get()
+		local lvl, max = w.Level or 0, w.MaxLevel or 5
+		stars.Text = string.rep("★", lvl) .. string.rep("☆", max - lvl)
+		lvlName.Text = lvl > 0 and string.upper(w.Name or "Gesucht") or "KEINE FAHNDUNG"
+		lvlName.TextColor3 = lvl > 0 and T.Danger or T.Success
+		if lvl == 0 then
+			timeLbl.Text = "Du wirst nicht gesucht."
+		elseif w.Jailed then
+			timeLbl.Text = "In Haft"
+		elseif w.Pursued then
+			timeLbl.Text = "VERFOLGUNG - Countdown pausiert"
+		else
+			local s = math.floor(w.Remaining or 0)
+			timeLbl.Text = string.format("Fahndung erlischt in %d:%02d%s", s // 60, s % 60, w.Warrant and "  (Haftbefehl: 1 Stern bleibt)" or "")
+		end
+		blackLbl.Text = F.money(w.BlackMoney or 0)
+		blackLbl.TextColor3 = (w.BlackMoney or 0) > 0 and T.Warning or T.Text
+		local lootValue, lootCount = 0, 0
+		local items = ctx.Profile and ctx.Profile.Inventory and ctx.Profile.Inventory.Items or {}
+		for id, n in pairs(items) do
+			local def = ctx.Config.Items.Defs[id]
+			if def and def.Category == "Loot" and def.Value then
+				lootValue += def.Value * n
+				lootCount += n
+			end
+		end
+		lootLbl.Text = string.format("%s  (%d Stk.)", F.money(lootValue), lootCount)
+		if (w.BlackMoney or 0) == 0 then
+			payLbl.Text = "Nichts ausstehend"
+			payLbl.TextColor3 = T.Muted
+		elseif lvl > 0 then
+			payLbl.Text = "Wartet auf Ende der Fahndung"
+			payLbl.TextColor3 = T.Warning
+		else
+			payLbl.Text = "Wird gebucht ..."
+			payLbl.TextColor3 = T.Success
+		end
+		totalLbl.Text = F.money(w.IllegalEarned or 0) .. "   ·   ausgezahlt " .. F.money(w.PaidOut or 0)
+		return true
+	end
+	local function renderLedger()
+		ledger:ClearAllChildren()
+		UI.pad(ledger, 10)
+		UI.list(ledger, 3)
+		UI.label(ledger, "LETZTE AKTIVITAETEN", 10, { TextColor3 = T.Muted, Font = T.FontBold })
+		local list = ctx.Profile and ctx.Profile.Crime and ctx.Profile.Crime.Ledger or {}
+		for i = 1, math.min(6, #list) do
+			local e = list[i]
+			UI.label(ledger, string.format("%s  %s  %s", os.date("%H:%M", e.T or 0), F.money(e.Amount or 0), tostring(e.Note or e.Kind or "")), 11, { TextColor3 = T.Text, TextTruncate = Enum.TextTruncate.AtEnd })
+		end
+		if #list == 0 then
+			UI.label(ledger, "Noch keine.", 11, { TextColor3 = T.Muted })
+		end
+	end
+	render()
+	renderLedger()
+	crimeConn = CrimeC.Changed.Event:Connect(function()
+		if not render() then
+			crimeConn:Disconnect()
+			crimeConn = nil
+		else
+			renderLedger()
+		end
+	end)
+	task.spawn(function()
+		while render() do
+			task.wait(1)
+		end
+	end)
+end
+
 function PA.Start(c)
 	ctx = c
 	Phone = ctx.Controllers.Phone
@@ -1389,13 +1499,14 @@ function PA.Start(c)
 		local f = myFaction()
 		return f == "Police" or f == "Fire" or f == "EMS"
 	end }
+	byId.Crime = { Id = "Crime", Name = "Kriminell", Icon = "🕶", Color = Color3.fromRGB(120, 24, 36), Open = openCrime } -- Prompt 15
 	if byId.CarTrade then
 		byId.CarTrade.Icon = "🚗"
 	end
 	if byId.Settings then
 		byId.Settings.Name = "Optionen" -- "Einstellungen" passt nicht unter das Symbol
 	end
-	local ORDER = { "Calls", "Messages", "Contacts", "Bank", "Map", "Emergency", "CarTrade", "Lott", "Jobs", "Business", "Estate", "Duty", "Settings", "Help" }
+	local ORDER = { "Calls", "Messages", "Contacts", "Bank", "Map", "Emergency", "Crime", "CarTrade", "Lott", "Jobs", "Business", "Estate", "Duty", "Settings", "Help" }
 	local newList, used = {}, {}
 	for _, id in ipairs(ORDER) do
 		if byId[id] then

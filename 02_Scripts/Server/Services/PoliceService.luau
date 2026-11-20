@@ -160,12 +160,100 @@ local function onDutyChanged(player)
 		if n > 0 then
 			S.InventoryService.Remove(player, "Handcuffs", n, "Dienstende")
 		end
+		PoliceService.ReturnArmory(player, true)
 		removeUniform(player)
 		S.VehicleService.Despawn(S.VehicleService.GetOwned(player, "Police"))
 		if S.JusticeService then
 			S.JusticeService.ReleaseAllBy(player)
 		end
 	end
+end
+
+-- Waffenschrank (Prompt 15) ---------------------------------------------------------------------------
+local Items = require(Shared.Config.Items)
+local lastArmory = setmetatable({}, { __mode = "k" })
+
+function PoliceService.ArmoryList(player)
+	local _, rank = S.JobService.Get(player)
+	local list = {}
+	for _, e in ipairs(PoliceCfg.Armory or {}) do
+		local def = Items.Defs[e.Id]
+		table.insert(list, {
+			Id = e.Id, Name = def and def.Name or e.Id, Note = e.Note, MinRank = e.MinRank,
+			MinRankName = Factions.Police.Ranks[e.MinRank].Name, Allowed = (rank or 0) >= e.MinRank,
+			Owned = S.InventoryService.Count(player, e.Id) > 0,
+		})
+	end
+	return list
+end
+
+-- Ausruestung entnehmen: nur Polizei im Dienst, am Waffenschrank, ab Mindestrang, nur einmal je Stueck
+function PoliceService.TakeArmory(player, itemId)
+	if not PoliceService.IsOfficer(player) then
+		return false, "Nur im Polizeidienst"
+	end
+	if lastArmory[player] and os.clock() - lastArmory[player] < 0.6 then
+		return false, "Bitte kurz warten"
+	end
+	lastArmory[player] = os.clock()
+	if not S.InteractionService.NearestOfType(player, "PoliceArmory", 14) then
+		return false, "Nur am Waffenschrank der Wache"
+	end
+	local entry
+	for _, e in ipairs(PoliceCfg.Armory or {}) do
+		if e.Id == itemId then
+			entry = e
+		end
+	end
+	if not entry then
+		return false, "Nicht im Waffenschrank"
+	end
+	local _, rank = S.JobService.Get(player)
+	if rank < entry.MinRank then
+		return false, "Erst ab " .. Factions.Police.Ranks[entry.MinRank].Name
+	end
+	if S.InventoryService.Count(player, itemId) > 0 then
+		return false, "Bereits ausgegeben"
+	end
+	local ok, err = S.InventoryService.Add(player, itemId, 1, "Waffenschrank")
+	if not ok then
+		return false, err or "Kein Platz im Inventar"
+	end
+	if entry.Loaded then
+		S.DataService.Mutate(player, "ArmoryLoad", function(d)
+			d.Weapons.Loaded[itemId] = entry.Loaded
+		end)
+	end
+	S.Log("Armory", player, nil, "ausgegeben: " .. itemId)
+	return true, Items.Defs[itemId].Name .. " entnommen"
+end
+
+-- Ausruestung zurueckgeben (am Schrank oder automatisch bei Dienstende)
+function PoliceService.ReturnArmory(player, auto)
+	if not auto and not S.InteractionService.NearestOfType(player, "PoliceArmory", 14) then
+		return false, "Nur am Waffenschrank der Wache"
+	end
+	if S.WeaponService and S.WeaponService.Equipped(player) then
+		local def = Items.Defs[S.WeaponService.Equipped(player)]
+		if def and def.Police then
+			S.WeaponService.Holster(player, true)
+		end
+	end
+	local back = {}
+	S.DataService.Mutate(player, "ArmoryReturn", function(d)
+		for id, n in pairs(d.Inventory.Items) do
+			local def = Items.Defs[id]
+			if def and def.Police and id ~= "Handcuffs" and n > 0 then
+				d.Inventory.Items[id] = nil
+				d.Weapons.Loaded[id] = nil
+				table.insert(back, def.Name)
+			end
+		end
+	end)
+	if #back > 0 then
+		S.Log("Armory", player, nil, "zurueck: " .. table.concat(back, ", "))
+	end
+	return true, #back > 0 and ("Zurueckgegeben: " .. table.concat(back, ", ")) or "Keine Dienstausruestung dabei"
 end
 
 -- Garage --------------------------------------------------------------------------------------------
@@ -285,6 +373,13 @@ function PoliceService.Dashboard(player)
 end
 
 function PoliceService.Start()
+	S.InteractionService.Register("PoliceArmory", function(player)
+		if not PoliceService.IsOfficer(player) then
+			return false, "Nur fuer Polizei im Dienst"
+		end
+		S.Push(player, "OpenArmory", PoliceService.ArmoryList(player))
+		return true
+	end)
 	S.DataService.Changed:Connect(function(player, _, reason)
 		if reason == "Duty" or reason == "SetJob" or reason == "Resign" or reason == "Dismiss" then
 			if typeof(player) == "Instance" then
@@ -299,6 +394,12 @@ function PoliceService.Start()
 			S.DataService.Mutate(player, "Duty", function(data)
 				data.Job.OnDuty = false
 			end)
+		end
+		-- Dienstausruestung aus einer abgebrochenen Sitzung zuruecknehmen
+		PoliceService.ReturnArmory(player, true)
+		local cuffs = S.InventoryService.Count(player, "Handcuffs")
+		if cuffs > 0 and S.JobService.Get(player) == "Police" then
+			S.InventoryService.Remove(player, "Handcuffs", cuffs, "Dienstende")
 		end
 		ensureIdentity(player)
 	end)

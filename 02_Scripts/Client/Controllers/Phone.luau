@@ -472,7 +472,7 @@ table.insert(Apps, { Id = "Settings", Name = "Einstellungen", Icon = "⚙", Colo
 	toggle("Minimap anzeigen", "Minimap")
 	toggle("Partikel (Feuer, Rauch, Spray)", "Particles")
 	toggle("Steuerungshinweise", "ShowHints")
-	toggle("NPC-Verkehr & Passanten", "Traffic") -- Prompt 12
+	-- Prompt 15: Schalter "NPC-Verkehr" entfernt (kein NPC-Verkehr mehr)
 	-- UI-Groesse und Minimap-Zoom
 	local f = card(c, 44)
 	UI.new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(0.5, 0, 1, 0), Font = T().FontBold, TextSize = 13, TextColor3 = T().Text, TextXAlignment = Enum.TextXAlignment.Left, Text = "Oberflaeche", Parent = f })

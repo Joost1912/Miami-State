@@ -12,6 +12,9 @@ local screen, viewport, canvas, routeLayer, playerDot, info, scaleObj
 local zoom, pan = 1, Vector2.zero
 local BASE = 0.25 -- Pixel pro Stud im Kartenmassstab 1
 local renderConn
+local detailIcons = {} -- Prompt 15: erst beim Hineinzoomen sichtbar
+local nearbyLayer
+local hidden = {}
 
 -- Farben (Kartenstil, dunkel)
 local COL = {
@@ -134,6 +137,39 @@ function M.Icon(parent, cat, size, z)
 	st.Parent = f
 	f.Parent = parent
 	return f
+end
+
+-- Prompt 15: Naehe-Marker (Push "NearbyPOI"). Liste ersetzt jeweils die vorige; Minimap + Stadtkarte zeichnen neu.
+M.Nearby = {}
+M.NearbyChanged = Instance.new("BindableEvent")
+function M.SetNearby(list)
+	M.Nearby = type(list) == "table" and list or {}
+	M.NearbyChanged:Fire()
+end
+function M.DrawNearby(layer, s, size, z, onClick, counterScale)
+	layer:ClearAllChildren()
+	local cats = ctxRef and ctxRef.Config.MapData.NearbyCategories or {}
+	for _, e in ipairs(M.Nearby) do
+		local cat = cats[e.Kind]
+		if cat then
+			local pos = M.ToMap(e.X, e.Z, s)
+			local ic = M.Icon(layer, cat, size, z)
+			ic.Position = UDim2.fromOffset(pos.X, pos.Y)
+			if onClick then
+				ic.MouseButton1Click:Connect(function()
+					onClick(e, cat)
+				end)
+			else
+				ic.Active = false
+			end
+			if counterScale then
+				local sc = Instance.new("UIScale")
+				sc.Name = "Counter"
+				sc.Scale = counterScale
+				sc.Parent = ic
+			end
+		end
+	end
 end
 
 -- Linienzug (Route) als duenne gedrehte Frames
@@ -425,6 +461,11 @@ local function applyView()
 	-- Verschieben begrenzen
 	pan = Vector2.new(math.clamp(pan.X, math.min(0, vs.X - w), 0), math.clamp(pan.Y, math.min(0, vs.Y - h), 0))
 	canvas.Position = UDim2.fromOffset(pan.X, pan.Y)
+	-- Prompt 15: Detailorte (Laeden, Restaurants, Geldautomaten ...) erst beim Hineinzoomen
+	local showDetail = zoom >= ctxRef.Config.MapData.DetailZoom
+	for _, e in ipairs(detailIcons) do
+		e.Icon.Visible = showDetail and not hidden[e.Cat]
+	end
 end
 
 local function centerOn(x, z)
@@ -464,7 +505,7 @@ local function showInfo(title, sub, x, z, y)
 	end)
 end
 
-local hidden = {}
+-- (Legendenfilter: hidden, oben deklariert)
 local function buildScreen()
 	local UI, T = ctxRef.UI, ctxRef.UI.Theme
 	local D = ctxRef.Config.MapData
@@ -509,7 +550,20 @@ local function buildScreen()
 		end)
 		iconsByCat[cat.Id] = iconsByCat[cat.Id] or {}
 		table.insert(iconsByCat[cat.Id], ic)
+		if D.IsDetail(p) then
+			table.insert(detailIcons, { Icon = ic, Cat = cat.Id })
+		end
 	end
+	-- Prompt 15: temporaere Orte in der Naehe (Dealer, Snackautomaten) - nur was der Server schickt
+	nearbyLayer = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 21, Parent = canvas })
+	M.DrawNearby(nearbyLayer, BASE, 24, 21, function(e, cat)
+		showInfo(e.Name or cat.Name, cat.Name .. " (nur in der Naehe sichtbar)", e.X, e.Z)
+	end)
+	M.NearbyChanged.Event:Connect(function()
+		M.DrawNearby(nearbyLayer, BASE, 24, 21, function(e, cat)
+			showInfo(e.Name or cat.Name, cat.Name .. " (nur in der Naehe sichtbar)", e.X, e.Z)
+		end)
+	end)
 	-- Spielerpfeil (Blickrichtung)
 	playerDot = UI.new("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(26, 26), BackgroundTransparency = 1, Font = T.FontBlack, TextSize = 24, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.2, Text = "▲", ZIndex = 30, Parent = canvas })
 	local targetIcon = UI.new("TextLabel", { AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(26, 30), BackgroundTransparency = 1, Font = T.FontBlack, TextSize = 26, TextColor3 = COL.Route, TextStrokeTransparency = 0.2, Text = "📍", ZIndex = 29, Visible = false, Parent = canvas })
@@ -542,6 +596,7 @@ local function buildScreen()
 			for _, i in ipairs(iconsByCat[cat.Id] or {}) do
 				i.Visible = not hidden[cat.Id]
 			end
+			applyView()
 			lbl.TextTransparency = hidden[cat.Id] and 0.6 or 0
 		end)
 	end

@@ -128,7 +128,12 @@ local function itemCard(grid, entry)
 		end)
 	end
 	local w = stackOne and 0.5 or 0.39
-	for i, m in ipairs({ { "Cash", "BAR" }, { "Bank", "KARTE" } }) do
+	-- Prompt 15: Schwarzmarkt (Dealer) nimmt nur Bargeld
+	local methods = shop.CashOnly and { { "Cash", "NUR BAR" } } or { { "Cash", "BAR" }, { "Bank", "KARTE" } }
+	if shop.CashOnly then
+		w = stackOne and 1 or 0.78
+	end
+	for i, m in ipairs(methods) do
 		local b = (i == 1) and colorButton(row, m[2], accent, { Size = UDim2.new(w, -4, 1, 0), TextSize = 12 })
 			or UI.button(row, m[2], "secondary", { Size = UDim2.new(w, -4, 1, 0), TextSize = 12 })
 		b.Name = "Buy" .. m[1] .. "_" .. entry.Id

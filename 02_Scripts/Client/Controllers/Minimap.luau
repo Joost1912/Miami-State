@@ -7,7 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local MM = {}
-local ctxRef, gui, holder, group, canvas, routeLayer, arrow, targetPin, districtLbl, distLbl
+local ctxRef, gui, holder, group, canvas, routeLayer, arrow, targetPin, districtLbl, distLbl, nearbyLayer
 local S = 0.5 -- Pixel pro Stud bei Zoomstufe 2
 local ZOOMS = { 0.3, 0.5, 0.8, 1.2 }
 local zoomIdx = 2
@@ -53,6 +53,13 @@ function MM.SetZoom(idx, silent)
 	if sc then
 		sc.Scale = ZOOMS[zoomIdx] / S
 	end
+	-- Prompt 15: Naehe-Marker ebenfalls gegenskalieren
+	for _, c in ipairs(nearbyLayer and nearbyLayer:GetChildren() or {}) do
+		local k = c:FindFirstChild("Counter")
+		if k then
+			k.Scale = S / ZOOMS[zoomIdx]
+		end
+	end
 	-- Symbole behalten ihre Bildschirmgroesse
 	for _, c in ipairs(canvas and canvas:GetChildren() or {}) do
 		local k = c:FindFirstChild("Counter")
@@ -92,7 +99,7 @@ function MM.Start(ctx)
 	-- wichtige Orte
 	for _, p in ipairs(ctx.Config.MapGeo.POI) do
 		local cat = D.Category(p[1])
-		if cat.Mini then
+		if cat.Mini and not D.IsDetail(p) then -- Prompt 15: keine Geldautomaten-Flut auf der Minimap
 			local pos = CityMap.ToMap(p[3], p[4], S)
 			local ic = CityMap.Icon(canvas, cat, 16, 20)
 			ic.Position = UDim2.fromOffset(pos.X, pos.Y)
@@ -102,6 +109,11 @@ function MM.Start(ctx)
 			sc.Parent = ic
 		end
 	end
+	-- Prompt 15: Dealer/Snackautomaten nur in der Naehe (Server-Push NearbyPOI)
+	nearbyLayer = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 21, Parent = canvas })
+	CityMap.NearbyChanged.Event:Connect(function()
+		CityMap.DrawNearby(nearbyLayer, S, 16, 21, nil, S / ZOOMS[zoomIdx])
+	end)
 	MM.SetZoom(zoomIdx, true)
 	-- Rahmen, Spielerpfeil, Norden
 	local frame = UI.new("Frame", { Size = UDim2.fromOffset(W, H), BackgroundTransparency = 1, Parent = holder })

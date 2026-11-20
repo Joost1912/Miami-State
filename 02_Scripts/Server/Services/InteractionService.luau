@@ -70,7 +70,9 @@ local function setupPrompt(inst, kind, text, objectText, range)
 	prompt.Name = "InteractPrompt"
 	prompt.ActionText = text or "Benutzen"
 	prompt.ObjectText = objectText or ""
-	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	-- Prompt 15: Taste je Objekt (z.B. "F" fuer Dealer), Standard E
+	local key = inst:GetAttribute("PromptKey")
+	prompt.KeyboardKeyCode = (key and Enum.KeyCode[key]) or Enum.KeyCode.E
 	prompt.MaxActivationDistance = range or 10
 	prompt.RequiresLineOfSight = false
 	prompt.HoldDuration = inst:GetAttribute("HoldDuration") or 0 -- z.B. Ueberfall-Interaktionen (Prompt 09)

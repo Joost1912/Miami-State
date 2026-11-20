@@ -429,6 +429,13 @@ function JusticeService.Jail(officer, targetId, chargeIds)
 		minutes += c.Jail
 		table.insert(titles, c.Title)
 	end
+	-- Prompt 15: Sterne vor der Festnahme ermitteln, Fahndung beenden, Schwarzgeld beschlagnahmen (WantedService)
+	local CrimeCfg = require(Shared.Config.Crime)
+	local stars, seizedBlack = 0, 0
+	if S.WantedService and S.WantedService.Arrest then
+		stars, seizedBlack = S.WantedService.Arrest(target, officer)
+	end
+	minutes = math.max(minutes, stars * CrimeCfg.JailMinutesPerStar)
 	minutes = math.min(minutes, PoliceCfg.MaxJailMinutes)
 	-- Geldstrafe: Konto, dann Bargeld; Rest wird als offen vermerkt
 	local d = S.DataService.Get(target)
@@ -450,11 +457,18 @@ function JusticeService.Jail(officer, targetId, chargeIds)
 		-- Prompt 09: Fahndungsstufe zuruecksetzen, Beute (illegale Gegenstaende) automatisch beschlagnahmen
 		data.Record.WantedLevel = 0
 		data.Record.WantedUntil = 0
+		-- illegal: alles mit Illegal-Flag (Schwarzmarktwaffen, Sprengsatz, Beute) sowie Waffen/Munition ohne gueltigen Waffenschein.
+		-- Legale Gegenstaende (auch lizenzierte Waffen) bleiben erhalten.
+		local licensed = (data.Inventory.Items.WeaponLicense or 0) > 0
 		for id, n in pairs(data.Inventory.Items) do
 			local def = Items.Defs[id]
-			if def and def.Illegal and n > 0 then
+			local unlicensed = def and (def.Category == "Weapons" or def.Category == "Ammo") and not licensed and not def.Police
+			if def and (def.Illegal or unlicensed) and n > 0 then
 				table.insert(seized, n .. "x " .. def.Name)
 				data.Inventory.Items[id] = nil
+				if data.Weapons and data.Weapons.Loaded then
+					data.Weapons.Loaded[id] = nil
+				end
 			end
 		end
 		for _, w in ipairs(data.Record.Warrants) do
@@ -465,12 +479,28 @@ function JusticeService.Jail(officer, targetId, chargeIds)
 	S.DataService.Mutate(officer, "ArrestStat", function(data)
 		data.FactionData.Police.Arrests += 1
 	end)
+	-- Prompt 15: Festnahmepraemie fuer den inhaftierenden Beamten - nur wenn der Taeter gesucht war.
+	-- Einmalig je Inhaftierung: die Sterne sind danach 0, ein erneutes Ausloesen bringt nichts.
+	local reward = 0
+	if stars > 0 and CrimeCfg.ArrestReward > 0 then
+		local okPay = S.EconomyService.Credit(officer, "Bank", CrimeCfg.ArrestReward, "Festnahmepraemie: " .. rpName(target))
+		if okPay then
+			reward = CrimeCfg.ArrestReward
+			S.Push(officer, "Notify", { Text = string.format("Festnahmepraemie: $%d aufs Konto", reward), Kind = "success" })
+		end
+	end
+	if S.WeaponService and S.WeaponService.Holster then
+		S.WeaponService.Holster(target, true)
+	end
 	removeCuffs(target)
 	if minutes > 0 then
 		startJail(target, minutes * 60)
 	end
 	S.Push(target, "Notify", { Text = string.format("Festgenommen: %s - Strafe $%d, Haft %d Min.", table.concat(titles, ", "), fine, minutes), Kind = "error" })
-	S.Log("Jail", officer, target, string.format("%s | $%d (offen $%d) | %d Min.%s", table.concat(titles, ", "), fine, unpaid, minutes, #seized > 0 and (" | beschlagnahmt: " .. table.concat(seized, ", ")) or ""))
+	S.Log("Jail", officer, target, string.format("%s | $%d (offen $%d) | %d Min. | %d Sterne%s%s%s", table.concat(titles, ", "), fine, unpaid, minutes, stars, #seized > 0 and (" | beschlagnahmt: " .. table.concat(seized, ", ")) or "", seizedBlack > 0 and (" | Schwarzgeld $" .. seizedBlack) or "", reward > 0 and (" | Praemie $" .. reward) or ""))
+	if #seized > 0 or seizedBlack > 0 then
+		S.Push(target, "Notify", { Text = string.format("Beschlagnahmt: %s%s", #seized > 0 and table.concat(seized, ", ") or "-", seizedBlack > 0 and string.format(" und $%d Schwarzgeld", seizedBlack) or ""), Kind = "error" })
+	end
 	if S.WantedService then
 		S.WantedService.PushState(target)
 	end

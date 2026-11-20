@@ -1,68 +1,252 @@
--- CrimeService (Prompt 09): Ueberfaelle (Bank, Juwelier), Hehler, vorbereitete Aktivitaeten.
--- Alles serverseitig: Start, Fortschritt, Zeit, Beute, Abklingzeiten, Fahndung, Polizeialarm.
--- * Ablauf Bank: Start am Tresor (gehaltener Prompt) -> Alarm -> Einsatz in der Leitstelle (DispatchService) -> Taeter muessen im
---   Tresorbereich bleiben, bis der Fortschritt voll ist -> Beute (markierte Geldbuendel) serverseitig berechnet und EINMAL verteilt.
--- * Ablauf Juwelier: erste Vitrine startet den Ueberfall -> jede Vitrine einmal ausraeumbar (Beute je Vitrine) -> Ende bei Zeitablauf,
---   allen Vitrinen oder Flucht.
--- * Status oeffentlich (ReplicatedStorage.MiamiCrime.<Id>, Attribute), Taeter-Details privat (Push \"Heist\").
--- * Beute ist illegal (Inventar), wird beim Hehler mit Abschlag + Stundenlimit zu Bargeld (EconomyService, Buchung im Profil).
--- * Mindestanzahl Polizei im Dienst, Abklingzeit je Ort und je Spieler, Spielzeit-Voraussetzung, max. Crew-Groesse.
+-- CrimeService (Prompt 09, Umbau Prompt 15): Juwelier, Bank, Hehler, Polizei-Meldungen. Alles serverseitig.
+-- * Juwelier: Vitrinen (Tag "Destructible", DKind "JewelCase") mit F einschlagen (DestructionService) -> Schmuckstuecke
+--   (Tag "JewelItem", Attribut ItemId) einzeln entnehmen -> jedes Stueck einmal, eigenes Beute-Item. Vitrine 10 Min. gesperrt,
+--   danach Glas + Schmuck zurueck. Erste zerbrochene Vitrine: Fahndungssterne + PD-Meldung (nur Polizei im Dienst).
+-- * Bank: Sprengsatz (Item BankBomb, nur beim Dealer) am Tresor anbringen -> Zuendzeit -> Tresor offen -> Beute einzeln:
+--   Bargeld (Schwarzgeld), Goldbarren, Schmuck. Alarm, Einsatz in der Leitstelle, Sterne. Tresor nach Abklingzeit zurueck.
+-- * Hehler: kauft Beute (Config.Items Value, Abschlag Crime.Fence.Cut, Stundenlimit). Erloes ueber WantedService:
+--   mit Sternen als Schwarzgeld zurueckgehalten, ohne Sterne direkt aufs Konto.
+-- * Oeffentlicher Tatort-Status: ReplicatedStorage.MiamiCrime.<Id> (Attribute, fuer Alarmlampen und Polizei-HUD).
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("MiamiShared")
 local Crime = require(Shared.Config.Crime)
 local Items = require(Shared.Config.Items)
 
 local CrimeService = {}
 local S
-local heists = {} -- [id] = Laufzeitstatus
-local folder -- ReplicatedStorage.MiamiCrime
-local testMinPolice = nil -- nur Studio: Mindestanzahl Polizei ueberschreiben
-local lastLoot = setmetatable({}, { __mode = "k" })
+local folder
+local testMinPolice = nil
 local lastAction = setmetatable({}, { __mode = "k" })
-local activities = {} -- vorbereitete Aktivitaeten: [id] = handler
+local lastAlert = {} -- [key] = os.clock()
+local activities = {}
+local bank = { State = "Ready", Crew = {}, CallId = nil }
+local jeweler = { CallId = nil, BrokenAt = 0 }
+local rng = Random.new()
 
 function CrimeService.Init(services)
 	S = services
-end
-
-local function now()
-	return os.time()
-end
-
-local function serverNow()
-	return workspace:GetServerTimeNow()
-end
-
-local function hum(p)
-	return p.Character and p.Character:FindFirstChildOfClass("Humanoid")
 end
 
 local function root(p)
 	return p.Character and p.Character:FindFirstChild("HumanoidRootPart")
 end
 
-local function tierOf(cfg)
-	for _, t in ipairs(cfg.Tiers) do
-		if t.Id == cfg.DefaultTier and t.Enabled then
-			return t
+local function policeOnDuty()
+	local n = 0
+	for _, p in ipairs(Players:GetPlayers()) do
+		if S.JobService.IsInFaction(p, "Police", true) then
+			n += 1
 		end
 	end
-	for _, t in ipairs(cfg.Tiers) do
-		if t.Enabled then
-			return t
+	return n
+end
+CrimeService.PoliceOnDuty = policeOnDuty
+
+local function minPolice(n)
+	if testMinPolice ~= nil then
+		return testMinPolice
+	end
+	return n or 0
+end
+
+-- Wer darf Straftaten begehen? (keine Einsatzkraefte im Dienst, keine Polizisten, nicht gefesselt/in Haft/bewusstlos)
+function CrimeService.Eligible(player)
+	local d = S.DataService.Get(player)
+	if not d or not d.Character.Created then
+		return false, "Profil nicht geladen"
+	end
+	if d.Job.Faction == "Police" then
+		return false, "Als Polizist nicht moeglich"
+	end
+	if d.Job.OnDuty then
+		return false, "Nicht im Dienst moeglich"
+	end
+	if player:GetAttribute("Cuffed") or player:GetAttribute("Jailed") or player:GetAttribute("Injury") == "Unconscious" then
+		return false, "Nicht moeglich"
+	end
+	return true
+end
+
+local function ledger(player, kind, amount, note)
+	S.DataService.Mutate(player, "CrimeLedger", function(d)
+		table.insert(d.Crime.Ledger, 1, { T = os.time(), Kind = kind, Amount = amount, Note = note or "" })
+		while #d.Crime.Ledger > 30 do
+			table.remove(d.Crime.Ledger)
+		end
+	end)
+end
+
+-- Polizei-Meldung: Einsatz in der Leitstelle + Funk + privater Hinweis an Polizei im Dienst (mit Ort und Uhrzeit)
+function CrimeService.Alert(key, category, name, pos, desc, cooldown)
+	local last = lastAlert[key]
+	if last and os.clock() - last < (cooldown or 60) then
+		return nil
+	end
+	lastAlert[key] = os.clock()
+	local MapData = require(Shared.Config.MapData)
+	local district = MapData.DistrictAt(pos.X, pos.Z)
+	local call = S.DispatchService.CreateSystemCall(category, pos, desc, nil, { "Police" }, name)
+	local stamp = os.date("!%H:%M", os.time() - 4 * 3600) -- Miami (UTC-4)
+	S.RadioService.Broadcast("PD1", string.format("ALLE EINHEITEN: %s - %s (%s Uhr)%s", name, district, stamp, call and (" - Einsatz #" .. call.Id) or ""))
+	for _, p in ipairs(Players:GetPlayers()) do
+		if S.JobService.IsInFaction(p, "Police", true) then
+			S.Push(p, "CrimeAlert", { Name = name, District = district, X = pos.X, Z = pos.Z, Time = stamp, CallId = call and call.Id, Desc = desc })
+		end
+	end
+	return call
+end
+
+-- Oeffentlicher Status (Alarmlampen, Polizei-HUD) ------------------------------------------------------------
+local function status(id)
+	local f = folder:FindFirstChild(id)
+	if not f then
+		f = Instance.new("Folder")
+		f.Name = id
+		f.Parent = folder
+	end
+	return f
+end
+
+-- Juwelier ------------------------------------------------------------------------------------------------------
+local function itemsOf(case)
+	local list = {}
+	local holder = case:FindFirstChild("Items")
+	for _, p in ipairs(holder and holder:GetChildren() or {}) do
+		if p:IsA("BasePart") and p:GetAttribute("ItemId") then
+			table.insert(list, p)
+		end
+	end
+	return list
+end
+
+local function setItemVisible(item, on)
+	item:SetAttribute("Taken", not on)
+	for _, d in ipairs(item:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Transparency = on and (d:GetAttribute("OrigTransp") or 0) or 1
+		end
+	end
+	item.Transparency = on and (item:GetAttribute("OrigTransp") or 0) or 1
+	local pr = item:FindFirstChild("InteractPrompt")
+	if pr then
+		pr.Enabled = false
+	end
+end
+
+local function enableTake(case, on)
+	for _, it in ipairs(itemsOf(case)) do
+		local pr = it:FindFirstChild("InteractPrompt")
+		if pr then
+			pr.Enabled = on and not it:GetAttribute("Taken")
 		end
 	end
 end
 
-local function zoneOf(id)
-	for _, z in ipairs(CollectionService:GetTagged("HeistZone")) do
-		if z:GetAttribute("HeistId") == id and z:IsDescendantOf(workspace) then
-			return z
-		end
+function CrimeService.ResetCase(case)
+	S.DestructionService.Repair(case)
+	for _, it in ipairs(itemsOf(case)) do
+		setItemVisible(it, true)
 	end
+	enableTake(case, false)
+	case:SetAttribute("ResetAt", 0)
+end
+
+local function jewelCanStrike(player, case)
+	local ok, why = CrimeService.Eligible(player)
+	if not ok then
+		return false, why
+	end
+	if policeOnDuty() < minPolice(Crime.Jeweler.MinPolice) then
+		return false, string.format("Zu wenig Polizei im Dienst (%d noetig)", minPolice(Crime.Jeweler.MinPolice))
+	end
+	return true
+end
+
+local function jewelBroken(player, case)
+	case:SetAttribute("ResetAt", os.time() + Crime.Jeweler.ResetSeconds)
+	enableTake(case, true)
+	S.WantedService.Crime(player, "Jeweler", "Juwelierueberfall")
+	local g = case:FindFirstChild("Glass", true)
+	local pos = g and g.Position or root(player).Position
+	local call = CrimeService.Alert("Jeweler", Crime.Jeweler.CallCategory, Crime.Jeweler.CallName, pos,
+		"Alarm: Vitrine eingeschlagen - Juwelier wird gerade ausgeraubt", Crime.Jeweler.AlertCooldown)
+	if call then
+		jeweler.CallId = call.Id
+	end
+	jeweler.BrokenAt = os.time()
+	local st = status("Jeweler")
+	st:SetAttribute("Alarm", true)
+	st:SetAttribute("State", "Active")
+	st:SetAttribute("CallId", jeweler.CallId or 0)
+	st:SetAttribute("Since", os.time())
+	task.delay(90, function()
+		if os.time() - jeweler.BrokenAt >= 89 then
+			st:SetAttribute("Alarm", false)
+			st:SetAttribute("State", "Ready")
+		end
+	end)
+	-- Sperrzeit serverseitig: Vitrine nach 10 Minuten zuruecksetzen (alle Spieler sehen den neuen Zustand)
+	task.delay(Crime.Jeweler.ResetSeconds, function()
+		if case.Parent and case:GetAttribute("State") == "Broken" then
+			CrimeService.ResetCase(case)
+		end
+	end)
+end
+
+-- Schmuckstueck entnehmen (InteractType "JewelTake")
+local function takeJewel(player, item)
+	local case = item:FindFirstAncestorWhichIsA("Model")
+	while case and not CollectionService:HasTag(case, "Destructible") do
+		case = case.Parent and case.Parent:FindFirstAncestorWhichIsA("Model")
+	end
+	if not case or case:GetAttribute("State") ~= "Broken" then
+		return S.Push(player, "Notify", { Text = "Die Vitrine ist verschlossen", Kind = "error" })
+	end
+	if item:GetAttribute("Taken") then
+		return S.Push(player, "Notify", { Text = "Schon weg", Kind = "error" })
+	end
+	local ok, why = CrimeService.Eligible(player)
+	if not ok then
+		return S.Push(player, "Notify", { Text = why, Kind = "error" })
+	end
+	local id = item:GetAttribute("ItemId")
+	local def = Items.Defs[id]
+	if not def then
+		return
+	end
+	local d = S.DataService.Get(player)
+	local can, err = S.InventoryService.CanAdd(d, id, 1)
+	if not can then
+		return S.Push(player, "Notify", { Text = err, Kind = "error" })
+	end
+	-- zuerst als genommen markieren (kein Doppeltes Entnehmen), dann ins Inventar
+	setItemVisible(item, false)
+	local added = S.InventoryService.Add(player, id, 1, "Juwelier")
+	if not added then
+		setItemVisible(item, true)
+		enableTake(case, true)
+		return S.Push(player, "Notify", { Text = "Kein Platz im Inventar", Kind = "error" })
+	end
+	-- wer Beute nimmt, wird gesucht (mindestens die Sterne fuer den Juwelier)
+	if S.WantedService.Level(player) < Crime.Stars.Jeweler then
+		S.WantedService.Raise(player, Crime.Stars.Jeweler, "Juwelierueberfall")
+	end
+	ledger(player, "Beute", def.Value or 0, def.Name)
+	S.Push(player, "Notify", { Text = def.Name .. " eingesteckt (Wert ca. $" .. (def.Value or 0) .. ")", Kind = "warning" })
+	S.Log("Jewel", player, nil, def.Name)
+end
+
+-- Bank -----------------------------------------------------------------------------------------------------------
+local function bankModel()
+	return CollectionService:GetTagged("BankVault")[1]
+end
+
+local function bankZone()
+	local z = CollectionService:GetTagged("BankVaultZone")[1]
+	return z
 end
 
 local function inZone(player, zone, margin)
@@ -71,443 +255,249 @@ local function inZone(player, zone, margin)
 		return false
 	end
 	local rel = zone.CFrame:PointToObjectSpace(r.Position)
-	local m = margin or 0
-	return math.abs(rel.X) <= zone.Size.X / 2 + m and math.abs(rel.Z) <= zone.Size.Z / 2 + m and math.abs(rel.Y) <= zone.Size.Y / 2 + 6
+	local h = zone.Size / 2 + Vector3.new(margin or 0, 6, margin or 0)
+	return math.abs(rel.X) <= h.X and math.abs(rel.Y) <= h.Y and math.abs(rel.Z) <= h.Z
 end
 
-local function policeOnDuty()
-	local n = 0
-	for _, p in ipairs(Players:GetPlayers()) do
-		local d = S.DataService.Get(p)
-		if d and d.Job.Faction == "Police" and d.Job.OnDuty then
-			n += 1
-		end
-	end
-	return n
-end
-
-local function minPolice(tier)
-	if testMinPolice ~= nil and RunService:IsStudio() then
-		return testMinPolice
-	end
-	return tier.MinPolice
-end
-
--- Darf dieser Spieler an einem Ueberfall teilnehmen?
-local function eligible(player, cfg)
-	local d = S.DataService.Get(player)
-	if not d or not d.Character.Created then
-		return false, "Profil nicht geladen"
-	end
-	if d.Job.Faction == "Police" then
-		return false, "Polizisten koennen keine Ueberfaelle begehen"
-	end
-	if d.Job.OnDuty then
-		return false, "Nicht im Dienst moeglich"
-	end
-	if player:GetAttribute("Cuffed") or player:GetAttribute("Jailed") or player:GetAttribute("Injury") == "Unconscious" then
-		return false, "Nicht moeglich"
-	end
-	local h = hum(player)
-	if not h or h.Health <= 0 then
-		return false, "Nicht moeglich"
-	end
-	local cd = d.Crime.Cooldowns[cfg.Id] or 0
-	if cd > now() then
-		return false, string.format("Du musst noch %d Min. warten", math.ceil((cd - now()) / 60))
-	end
-	local hours = ((d.Stats.PlayTime or 0) + (player:GetAttribute("SessionStart") and (os.time() - player:GetAttribute("SessionStart")) or 0)) / 3600
-	if cfg.MinPlayHours and hours < cfg.MinPlayHours then
-		return false, string.format("Erst ab %d Stunde(n) Spielzeit", cfg.MinPlayHours)
-	end
-	return true
-end
-
-local function ledger(player, kind, amount, note)
-	S.DataService.Mutate(player, "CrimeLedger", function(d)
-		table.insert(d.Crime.Ledger, 1, { T = now(), Kind = kind, Amount = amount, Note = note or "" })
-		while #d.Crime.Ledger > 30 do
-			table.remove(d.Crime.Ledger)
-		end
-	end)
-end
-
--- Oeffentlicher Status (fuer alle Spieler synchron) ------------------------------------------------------
-local function publish(h)
-	local f = folder:FindFirstChild(h.Id)
-	if not f then
-		return
-	end
-	f:SetAttribute("State", h.State)
-	f:SetAttribute("Tier", h.Tier and h.Tier.Name or "")
-	f:SetAttribute("Progress", h.Progress or 0)
-	f:SetAttribute("Duration", h.Tier and h.Tier.Duration or 0)
-	f:SetAttribute("CooldownUntil", h.CooldownUntil or 0)
-	f:SetAttribute("CallId", h.CallId or 0)
-	local crew = 0
-	for _ in pairs(h.Crew) do
-		crew += 1
-	end
-	f:SetAttribute("CrewCount", crew)
-	local units = 0
-	local call = h.CallId and S.DispatchService.Get(h.CallId)
-	if call then
-		units = #call.Units
-	end
-	f:SetAttribute("Units", units)
-	f:SetAttribute("CasesLeft", h.CasesLeft or 0)
-end
-
--- Private Taeter-Ansicht
-local function pushCrew(h, extra)
-	for p in pairs(h.Crew) do
-		if p.Parent then
-			S.Push(p, "Heist", {
-				Id = h.Id, Name = h.Cfg.Name, Tier = h.Tier.Name, State = h.State, Progress = h.Progress, Duration = h.Tier.Duration,
-				Inside = h.Inside and h.Inside[p] or false, Loot = h.Loot[p] or 0, CasesLeft = h.CasesLeft, Units = folder[h.Id]:GetAttribute("Units"),
-				CallId = h.CallId, Starter = h.Starter == p, Text = extra,
-			})
-		end
-	end
-end
-
-local function addCrew(h, player)
-	if h.Crew[player] then
-		return true
-	end
-	local n = 0
-	for _ in pairs(h.Crew) do
-		n += 1
-	end
-	if n >= h.Cfg.MaxCrew then
-		return false, "Crew ist voll"
-	end
-	local ok, why = eligible(player, h.Cfg)
-	if not ok then
-		return false, why
-	end
-	h.Crew[player] = true
-	h.Loot[player] = h.Loot[player] or 0
-	S.DataService.Mutate(player, "HeistJoin", function(d)
-		d.Crime.Cooldowns[h.Id] = now() + h.Cfg.PlayerCooldown
-		d.Crime.LastHeist = now()
-	end)
-	S.WantedService.Raise(player, h.Tier.Wanted, h.Cfg.Name .. ": Ueberfall")
-	S.Push(player, "Notify", { Text = "Du bist am Ueberfall beteiligt: " .. h.Cfg.Name .. " - die Polizei ist alarmiert!", Kind = "warning" })
-	S.Log("Heist", player, nil, h.Id .. ": Teilnahme")
-	return true
-end
-
--- Ueberfall beenden (einziger Ausgang) ---------------------------------------------------------------------
-local function finish(h, result, text)
-	if h.State ~= "Active" then
-		return
-	end
-	h.State = "Cooldown"
-	local tier = h.Tier
-	local cdFactor = (result == "Cancelled") and 0.5 or 1
-	h.CooldownUntil = serverNow() + tier.Cooldown * cdFactor
-	h.CooldownUntilOs = now() + tier.Cooldown * cdFactor
-	local summary = {}
-	if result == "Success" and h.Cfg.Kind == "Vault" then
-		-- Beute serverseitig: Gesamtsumme zufaellig in der Spanne, auf anwesende Taeter verteilt, je Person genau einmal
-		local recipients = {}
-		for p in pairs(h.Crew) do
-			if p.Parent and h.Inside[p] and not h.Rewarded[p] then
-				table.insert(recipients, p)
-			end
-		end
-		local total = math.floor(Random.new():NextInteger(tier.Reward[1], tier.Reward[2]) / 100) * 100
-		local value = Crime.LootValue[h.Cfg.Loot]
-		local share = (#recipients > 0) and math.floor(total / #recipients / value) or 0
-		for _, p in ipairs(recipients) do
-			h.Rewarded[p] = true
-			local units = share
-			local d = S.DataService.Get(p)
-			local have = d and (d.Inventory.Items[h.Cfg.Loot] or 0) or 0
-			units = math.min(units, Items.Defs[h.Cfg.Loot].Stack - have)
-			if units > 0 then
-				local ok = S.InventoryService.Add(p, h.Cfg.Loot, units, "Heist")
-				if ok then
-					h.Loot[p] = (h.Loot[p] or 0) + units * value
-					ledger(p, "Beute", units * value, h.Cfg.Name)
-				end
-			end
-			if units < share then
-				S.Push(p, "Notify", { Text = "Kein Platz fuer die ganze Beute - ein Teil bleibt zurueck", Kind = "warning" })
-			end
-			table.insert(summary, string.format("%s $%d", p.Name, units * value))
-		end
-		if #recipients == 0 then
-			result = "Failed"
-		end
-	end
-	local anyLoot = false
-	for p, v in pairs(h.Loot) do
-		if v > 0 then
-			anyLoot = true
-		end
-	end
-	if result == "Success" and not anyLoot then
-		result = "Failed"
-	end
-	-- Statistik
-	for p in pairs(h.Crew) do
-		if p.Parent then
-			S.DataService.Mutate(p, "HeistStat", function(d)
-				if result == "Success" then
-					d.Crime.Heists += 1
-				else
-					d.Crime.HeistsFailed += 1
-				end
-			end)
-		end
-	end
-	-- Leitstelle: vereitelt/abgebrochen -> Einsatz schliessen; erfolgreich -> Taeter fluechtig, Einsatz bleibt offen
-	if h.CallId then
-		if result == "Success" then
-			S.RadioService.Broadcast("DISP", string.format("#%d %s: Taeter mit Beute fluechtig! Fahndung laeuft.", h.CallId, h.Cfg.Name))
-			local callId = h.CallId
-			task.delay(600, function()
-				local c = S.DispatchService.Get(callId)
-				if c and c.Status ~= "Abgeschlossen" then
-					S.DispatchService.CloseSystem(callId, "automatisch nach 10 Min.")
-				end
-			end)
-		else
-			S.DispatchService.CloseSystem(h.CallId, result == "Cancelled" and "Ueberfall abgebrochen" or "Ueberfall vereitelt")
-		end
-	end
-	local texts = { Success = "Ueberfall erfolgreich - verschwinde mit der Beute und bring sie zum Hehler!", Failed = "Ueberfall gescheitert", Cancelled = "Ueberfall abgebrochen" }
-	pushCrew(h, text or texts[result])
-	for p in pairs(h.Crew) do
-		if p.Parent then
-			S.Push(p, "Notify", { Text = text or texts[result], Kind = result == "Success" and "success" or "error" })
-		end
-	end
-	S.Log("Heist", h.Starter, nil, string.format("%s %s %s", h.Id, result, table.concat(summary, ", ")))
-	h.LastResult = result
-	h.Crew, h.Inside = {}, {}
-	publish(h)
-	folder[h.Id]:SetAttribute("Alarm", false)
-	folder[h.Id]:SetAttribute("LastResult", result)
-	-- nach der Abklingzeit wieder bereit (Vitrinen zuruecksetzen)
-	task.delay(tier.Cooldown * cdFactor, function()
-		if h.State == "Cooldown" then
-			h.State = "Ready"
-			h.Progress = 0
-			h.CallId = nil
-			if h.Cfg.Kind == "Cases" then
-				CrimeService.ResetCases(h.Id)
-			end
-			publish(h)
-		end
-	end)
-end
-
--- Ueberfall starten -----------------------------------------------------------------------------------------------
-function CrimeService.StartHeist(player, id)
-	local h = heists[id]
-	if not h then
-		return false, "Unbekannter Ort"
-	end
-	if lastAction[player] and os.clock() - lastAction[player] < 1 then
-		return false, "Bitte kurz warten"
-	end
-	lastAction[player] = os.clock()
-	if h.State == "Active" then
-		if h.Cfg.Kind == "Vault" and not inZone(player, h.Zone, 6) then
-			return false, "Du musst am Tatort sein"
-		end
-		local ok, why = addCrew(h, player)
-		return ok, ok and "Du machst beim Ueberfall mit" or why
-	end
-	if h.State == "Cooldown" then
-		return false, string.format("Hier ist gerade nichts zu holen (noch %d Min.)", math.ceil(math.max(0, h.CooldownUntilOs - now()) / 60))
-	end
-	local tier = tierOf(h.Cfg)
-	if not tier then
-		return false, "Ueberfall derzeit deaktiviert"
-	end
-	local zone = zoneOf(id)
-	if not zone or not inZone(player, zone, 6) then
-		return false, "Du musst am Tatort sein"
-	end
-	local ok, why = eligible(player, h.Cfg)
-	if not ok then
-		return false, why
-	end
-	local need = minPolice(tier)
-	local have = policeOnDuty()
-	if have < need then
-		return false, string.format("Zu wenig Polizei im Dienst (%d/%d) - Ueberfall nicht moeglich", have, need)
-	end
-	-- Start (ab hier kein Yield bis State gesetzt ist)
-	h.State = "Active"
-	h.Tier = tier
-	h.Progress = 0
-	h.Empty = 0
-	h.Crew, h.Inside, h.Loot, h.Rewarded = {}, {}, {}, {}
-	h.Starter = player
-	h.StartedAt = now()
-	h.Zone = zone
-	if h.Cfg.Kind == "Cases" then
-		h.CasesLeft = #CrimeService.Cases(id)
-	end
-	addCrew(h, player)
-	local pos = zone.Position
-	local call = S.DispatchService.CreateSystemCall(h.Cfg.CallCategory, pos, "Stiller Alarm ausgeloest - bewaffnete Taeter moeglich. Bereich sichern.", 1, { "Police" }, h.Cfg.CallName)
-	h.CallId = call and call.Id
-	S.RadioService.Broadcast("PD1", string.format("ALLE EINHEITEN: %s - Einsatz #%s, Prioritaet 1", h.Cfg.CallName, tostring(h.CallId)))
-	for _, p in ipairs(Players:GetPlayers()) do
-		local d = S.DataService.Get(p)
-		if d and d.Job.Faction == "Police" and d.Job.OnDuty then
-			S.Push(p, "Notify", { Text = "ALARM: " .. h.Cfg.CallName .. " - MDT pruefen (Einsatz #" .. tostring(h.CallId) .. ")", Kind = "error" })
-		end
-	end
-	folder[id]:SetAttribute("Alarm", true)
-	folder[id]:SetAttribute("StartedAt", serverNow())
-	publish(h)
-	pushCrew(h, "Ueberfall gestartet - Alarm ausgeloest!")
-	S.Log("Heist", player, nil, id .. ": gestartet (" .. tier.Id .. ")")
-	return true, h.Cfg.Name .. ": Ueberfall gestartet!"
-end
-
-function CrimeService.Cancel(player)
-	for _, h in pairs(heists) do
-		if h.State == "Active" and h.Crew[player] then
-			if h.Starter == player then
-				finish(h, "Cancelled")
-				return true, "Ueberfall abgebrochen"
-			end
-			h.Crew[player] = nil
-			S.Push(player, "Heist", { Id = h.Id, State = "Left", Name = h.Cfg.Name })
-			publish(h)
-			return true, "Du hast den Ueberfall verlassen"
-		end
-	end
-	return false, "Du bist an keinem Ueberfall beteiligt"
-end
-
-function CrimeService.IsCrew(player)
-	for _, h in pairs(heists) do
-		if h.State == "Active" and h.Crew[player] then
-			return true
-		end
-	end
-	return false
-end
-
-function CrimeService.OnArrest(player)
-	for _, h in pairs(heists) do
-		if h.Crew[player] then
-			h.Crew[player] = nil
-			if h.Inside then
-				h.Inside[player] = nil
-			end
-			publish(h)
-		end
-	end
-end
-
--- Juwelier: Vitrinen ------------------------------------------------------------------------------------------
-function CrimeService.Cases(id)
+local function lootSpots()
 	local list = {}
-	for _, c in ipairs(CollectionService:GetTagged("JewelCase")) do
-		if c:IsDescendantOf(workspace) then
-			table.insert(list, c)
+	for _, p in ipairs(CollectionService:GetTagged("BankLoot")) do
+		if p:IsDescendantOf(workspace) then
+			table.insert(list, p)
 		end
 	end
 	return list
 end
 
-local function setCaseLooted(case, looted)
-	case:SetAttribute("Looted", looted)
-	case.Transparency = looted and 0.95 or 0.7
-	local prompt = case:FindFirstChild("InteractPrompt")
-	if prompt then
-		prompt.Enabled = not looted
+local function setLoot(p, on)
+	p:SetAttribute("Taken", not on)
+	for _, d in ipairs(p:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Transparency = on and (d:GetAttribute("OrigTransp") or 0) or 1
+		end
 	end
-	-- Schmuck unter dieser Vitrine ein-/ausblenden
-	local model = case:FindFirstAncestorOfClass("Model")
-	if model then
-		for _, j in ipairs(model:GetDescendants()) do
-			if j:IsA("BasePart") and j.Name == "Jewel" then
-				local rel = case.CFrame:PointToObjectSpace(j.Position)
-				if math.abs(rel.X) <= case.Size.X / 2 and math.abs(rel.Z) <= case.Size.Z / 2 and rel.Y < 0 and rel.Y > -2 then
-					j.Transparency = looted and 1 or 0
+	p.Transparency = on and (p:GetAttribute("OrigTransp") or 0) or 1
+	local pr = p:FindFirstChild("InteractPrompt")
+	if pr then
+		pr.Enabled = on and bank.State == "Open"
+	end
+end
+
+local function setVaultDoor(open)
+	local v = bankModel()
+	local door = v and v:FindFirstChild("VaultDoor", true)
+	if not door then
+		return
+	end
+	for _, d in ipairs(door:IsA("Model") and door:GetDescendants() or { door }) do
+		if d:IsA("BasePart") then
+			if d:GetAttribute("OrigTransp") == nil then
+				d:SetAttribute("OrigTransp", d.Transparency)
+			end
+			d.Transparency = open and 1 or d:GetAttribute("OrigTransp")
+			d.CanCollide = not open
+		end
+	end
+end
+
+local function publishBank()
+	local st = status("Bank")
+	st:SetAttribute("State", bank.State)
+	st:SetAttribute("Alarm", bank.State == "Fuse" or bank.State == "Open")
+	st:SetAttribute("CallId", bank.CallId or 0)
+	st:SetAttribute("FuseAt", bank.FuseAt or 0)
+	local n = 0
+	for _ in pairs(bank.Crew) do
+		n += 1
+	end
+	st:SetAttribute("CrewCount", n)
+	st:SetAttribute("CooldownUntil", bank.CooldownUntil or 0)
+end
+
+local function resetBank()
+	bank.State, bank.Crew, bank.CallId, bank.FuseAt = "Ready", {}, nil, nil
+	setVaultDoor(false)
+	for _, p in ipairs(lootSpots()) do
+		p:SetAttribute("Taken", false)
+		setLoot(p, true)
+	end
+	publishBank()
+end
+
+local function plantBomb(player, inst)
+	local ok, why = CrimeService.Eligible(player)
+	if not ok then
+		return S.Push(player, "Notify", { Text = why, Kind = "error" })
+	end
+	if bank.State ~= "Ready" then
+		return S.Push(player, "Notify", { Text = bank.State == "Cooldown" and string.format("Der Tresor ist leer - in %d Min. wieder gefuellt", math.ceil(((bank.CooldownUntil or 0) - os.time()) / 60)) or "Der Tresor ist bereits offen", Kind = "error" })
+	end
+	if policeOnDuty() < minPolice(Crime.Bank.MinPolice) then
+		return S.Push(player, "Notify", { Text = string.format("Zu wenig Polizei im Dienst (%d noetig)", minPolice(Crime.Bank.MinPolice)), Kind = "error" })
+	end
+	local d = S.DataService.Get(player)
+	local cd = d.Crime.Cooldowns.Bank or 0
+	if cd > os.time() then
+		return S.Push(player, "Notify", { Text = string.format("Du musst noch %d Min. warten", math.ceil((cd - os.time()) / 60)), Kind = "error" })
+	end
+	local hours = ((d.Stats.PlayTime or 0) + (player:GetAttribute("SessionStart") and (os.time() - player:GetAttribute("SessionStart")) or 0)) / 3600
+	if Crime.Bank.MinPlayHours and hours < Crime.Bank.MinPlayHours and not RunService:IsStudio() then
+		return S.Push(player, "Notify", { Text = string.format("Erst ab %d Stunde(n) Spielzeit", Crime.Bank.MinPlayHours), Kind = "error" })
+	end
+	if S.InventoryService.Count(player, Crime.Bank.BombItem) < 1 then
+		return S.Push(player, "Notify", { Text = "Du brauchst einen Sprengsatz (Schwarzmarkt)", Kind = "error" })
+	end
+	-- atomar: Zustand zuerst setzen (kein doppeltes Ausloesen), dann Sprengsatz verbrauchen
+	bank.State = "Fuse"
+	local removed = S.InventoryService.Remove(player, Crime.Bank.BombItem, 1, "Bank")
+	if not removed then
+		bank.State = "Ready"
+		return
+	end
+	S.DataService.Mutate(player, "BankCooldown", function(dd)
+		dd.Crime.Cooldowns.Bank = os.time() + Crime.Bank.PlayerCooldown
+	end)
+	bank.Crew = { [player] = true }
+	bank.FuseAt = os.time() + Crime.Bank.FuseSeconds
+	S.WantedService.Crime(player, "Bank", "Bankueberfall")
+	local call = CrimeService.Alert("Bank", Crime.Bank.CallCategory, Crime.Bank.CallName, inst.Position,
+		"Alarm im Tresorraum - Sprengsatz am Tresor", 30)
+	bank.CallId = call and call.Id
+	publishBank()
+	S.Push(player, "Notify", { Text = string.format("Sprengsatz scharf - %d Sekunden! Abstand halten.", Crime.Bank.FuseSeconds), Kind = "warning" })
+	S.Log("Heist", player, nil, "Bank: Sprengsatz angebracht")
+	-- Zuendung
+	local beep = Instance.new("Sound")
+	beep.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+	beep.Volume = 0.8
+	beep.Parent = inst
+	for i = Crime.Bank.FuseSeconds, 1, -1 do
+		inst:SetAttribute("Fuse", i)
+		beep:Play()
+		task.wait(1)
+	end
+	beep:Destroy()
+	inst:SetAttribute("Fuse", nil)
+	local ex = Instance.new("Explosion")
+	ex.Position = inst.Position
+	ex.BlastPressure = 0
+	ex.BlastRadius = 6
+	ex.DestroyJointRadiusPercent = 0
+	ex.Parent = workspace
+	S.DestructionService.PlaySound(inst, Crime.Sounds.Explosion, 1.2)
+	-- Personen direkt am Tresor werden verletzt (ueber MedicalService, nicht toedlich)
+	for _, p in ipairs(Players:GetPlayers()) do
+		local r = root(p)
+		if r and (r.Position - inst.Position).Magnitude < 8 and S.MedicalService then
+			S.MedicalService.Damage(p, 30, "Explosion")
+		end
+	end
+	setVaultDoor(true)
+	bank.State = "Open"
+	for _, p in ipairs(lootSpots()) do
+		setLoot(p, not p:GetAttribute("Taken"))
+	end
+	publishBank()
+	S.RadioService.Broadcast("DISP", string.format("#%s Miami State Bank: Tresor gesprengt!", tostring(bank.CallId or "-")))
+	-- Abklingzeit: danach Tresor wieder zu und gefuellt
+	bank.CooldownUntil = os.time() + Crime.Bank.Cooldown
+	task.delay(Crime.Bank.Cooldown, function()
+		resetBank()
+		if bank.CallId then
+			S.DispatchService.CloseSystem(bank.CallId, "Tresor gesichert")
+		end
+	end)
+	-- nach 6 Minuten gilt der Ueberfall als beendet (Alarm aus, Tresor bleibt leer bis zum Reset)
+	task.delay(360, function()
+		if bank.State == "Open" then
+			bank.State = "Cooldown"
+			bank.Crew = {}
+			for _, p in ipairs(lootSpots()) do
+				local pr = p:FindFirstChild("InteractPrompt")
+				if pr then
+					pr.Enabled = false
 				end
 			end
+			publishBank()
 		end
-	end
+	end)
 end
 
-function CrimeService.ResetCases(id)
-	for _, c in ipairs(CrimeService.Cases(id)) do
-		setCaseLooted(c, false)
+local function takeBankLoot(player, spot)
+	if bank.State ~= "Open" then
+		return S.Push(player, "Notify", { Text = "Der Tresor ist verschlossen", Kind = "error" })
 	end
-end
-
-function CrimeService.LootCase(player, case)
-	if not case or not CollectionService:HasTag(case, "JewelCase") then
-		return false, "Ungueltig"
+	if spot:GetAttribute("Taken") then
+		return S.Push(player, "Notify", { Text = "Schon leer", Kind = "error" })
 	end
-	local h = heists.Jeweler
-	if not h then
-		return false, "Nicht verfuegbar"
-	end
-	local r = root(player)
-	if not r or (r.Position - case.Position).Magnitude > 9 then
-		return false, "Zu weit entfernt"
-	end
-	if case:GetAttribute("Looted") then
-		return false, "Diese Vitrine ist leer"
-	end
-	-- Mindestabstand zwischen zwei Vitrinen je Spieler (Schutz gegen uebersprungene Haltezeit)
-	if lastLoot[player] and os.clock() - lastLoot[player] < h.Cfg.CaseHold - 0.3 then
-		return false, "Zu schnell"
-	end
-	if h.State ~= "Active" then
-		local ok, why = CrimeService.StartHeist(player, "Jeweler")
-		if not ok then
-			return false, why
-		end
-	elseif not h.Crew[player] then
-		local ok, why = addCrew(h, player)
-		if not ok then
-			return false, why
-		end
-	end
-	lastLoot[player] = os.clock()
-	-- Beute je Vitrine serverseitig
-	local tier = h.Tier
-	local value = Crime.LootValue.StolenJewelry
-	local amount = Random.new():NextInteger(tier.Reward[1], tier.Reward[2])
-	local units = math.max(1, math.floor(amount / value))
-	local d = S.DataService.Get(player)
-	units = math.min(units, Items.Defs.StolenJewelry.Stack - (d.Inventory.Items.StolenJewelry or 0))
-	if units <= 0 then
-		return false, "Kein Platz mehr fuer Beute"
-	end
-	setCaseLooted(case, true) -- vor dem Hinzufuegen: zweiter gleichzeitiger Versuch scheitert an \"Looted\"
-	local ok = S.InventoryService.Add(player, "StolenJewelry", units, "Heist")
+	local ok, why = CrimeService.Eligible(player)
 	if not ok then
-		setCaseLooted(case, false)
-		return false, "Kein Platz im Inventar"
+		return S.Push(player, "Notify", { Text = why, Kind = "error" })
 	end
-	h.Loot[player] = (h.Loot[player] or 0) + units * value
-	h.CasesLeft = math.max(0, (h.CasesLeft or 1) - 1)
-	ledger(player, "Beute", units * value, h.Cfg.Name)
-	publish(h)
-	pushCrew(h)
-	if h.CasesLeft <= 0 then
-		finish(h, "Success", "Alle Vitrinen leer - verschwinde und bring den Schmuck zum Hehler!")
+	local kind = spot:GetAttribute("LootType")
+	local itemId
+	if kind == "Gold" then
+		itemId = "GoldBar"
+	elseif kind == "Jewel" then
+		itemId = Crime.Bank.JewelBox[rng:NextInteger(1, #Crime.Bank.JewelBox)]
 	end
-	return true, string.format("Vitrine ausgeraeumt: %dx Schmuck ($%d)", units, units * value)
+	if itemId then
+		local can, err = S.InventoryService.CanAdd(S.DataService.Get(player), itemId, 1)
+		if not can then
+			return S.Push(player, "Notify", { Text = err, Kind = "error" })
+		end
+	end
+	setLoot(spot, false) -- zuerst sperren: jedes Beutestueck genau einmal
+	if not bank.Crew[player] then
+		bank.Crew[player] = true
+		S.WantedService.Raise(player, Crime.Stars.Bank, "Bankueberfall")
+		publishBank()
+	end
+	if kind == "Cash" then
+		local amount = math.floor(rng:NextInteger(Crime.Bank.CashStack[1], Crime.Bank.CashStack[2]) / 10) * 10
+		local got, where = S.WantedService.AddIllegalIncome(player, amount, "Banktresor (Bargeld)")
+		S.Push(player, "Notify", { Text = string.format("$%d eingepackt%s", got, where == "black" and " - Schwarzgeld (gesperrt bis die Fahndung endet)" or ""), Kind = "warning" })
+		S.Log("Heist", player, nil, "Bank Bargeld $" .. got)
+	else
+		local added = S.InventoryService.Add(player, itemId, 1, "Bank")
+		if not added then
+			setLoot(spot, true)
+			return S.Push(player, "Notify", { Text = "Kein Platz im Inventar", Kind = "error" })
+		end
+		ledger(player, "Beute", Items.Defs[itemId].Value or 0, Items.Defs[itemId].Name)
+		S.Push(player, "Notify", { Text = Items.Defs[itemId].Name .. " eingepackt", Kind = "warning" })
+		S.Log("Heist", player, nil, "Bank " .. itemId)
+	end
 end
 
--- Hehler -----------------------------------------------------------------------------------------------------
-function CrimeService.Fence(player)
+-- Hehler -----------------------------------------------------------------------------------------------------------
+function CrimeService.FenceOffer(player)
+	local d = S.DataService.Get(player)
+	if not d then
+		return {}
+	end
+	local list, total = {}, 0
+	for id, n in pairs(d.Inventory.Items) do
+		local def = Items.Defs[id]
+		if def and def.Category == "Loot" and def.Value and n > 0 then
+			local net = math.floor(def.Value * (1 - Crime.Fence.Cut))
+			table.insert(list, { Id = id, Name = def.Name, Count = n, Value = def.Value, Net = net })
+			total += net * n
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.Net > b.Net
+	end)
+	local t = os.time()
+	local capLeft = Crime.Fence.HourlyCap
+	if t - (d.Crime.CapWindowStart or 0) < 3600 then
+		capLeft = Crime.Fence.HourlyCap - (d.Crime.CapEarned or 0)
+	end
+	return { Items = list, Total = total, Cut = Crime.Fence.Cut, CapLeft = math.max(0, capLeft), Wanted = (d.Record.WantedLevel or 0) > 0 }
+end
+
+-- itemId optional: nur diesen Gegenstand verkaufen, sonst alles
+function CrimeService.Fence(player, itemId)
 	if lastAction[player] and os.clock() - lastAction[player] < 1 then
 		return false, "Bitte kurz warten"
 	end
@@ -516,12 +506,14 @@ function CrimeService.Fence(player)
 		return false, "Kein Hehler in der Naehe"
 	end
 	local d = S.DataService.Get(player)
-	if d.Job.Faction == "Police" and d.Job.OnDuty then
+	if d.Job.OnDuty then
 		return false, "Der Hehler redet nicht mit dir."
 	end
-	-- Stundenlimit
-	local t = now()
-	local windowStart, earned = d.Crime.CapWindowStart, d.Crime.CapEarned
+	if itemId ~= nil and (typeof(itemId) ~= "string" or not Items.Defs[itemId]) then
+		return false, "Ungueltig"
+	end
+	local t = os.time()
+	local windowStart, earned = d.Crime.CapWindowStart or 0, d.Crime.CapEarned or 0
 	if t - windowStart >= 3600 then
 		windowStart, earned = t, 0
 	end
@@ -529,24 +521,23 @@ function CrimeService.Fence(player)
 	if capLeft <= 0 then
 		return false, string.format("Der Hehler nimmt erst in %d Min. wieder etwas an", math.ceil((windowStart + 3600 - t) / 60))
 	end
-	-- Beute bewerten (nur so viel, wie das Limit zulaesst)
 	local sell, payout, value = {}, 0, 0
-	for id, unitValue in pairs(Crime.LootValue) do
-		local n = d.Inventory.Items[id] or 0
-		if n > 0 then
-			local net = math.floor(unitValue * (1 - Crime.Fence.Cut))
+	for id, n in pairs(d.Inventory.Items) do
+		local def = Items.Defs[id]
+		if def and def.Category == "Loot" and def.Value and n > 0 and (itemId == nil or itemId == id) then
+			local net = math.floor(def.Value * (1 - Crime.Fence.Cut))
 			local can = math.min(n, math.floor((capLeft - payout) / net))
 			if can > 0 then
 				sell[id] = can
 				payout += can * net
-				value += can * unitValue
+				value += can * def.Value
 			end
 		end
 	end
 	if payout <= 0 then
-		return false, "Du hast keine Beute dabei (oder das Limit ist erreicht)"
+		return false, "Keine passende Beute dabei (oder das Limit ist erreicht)"
 	end
-	-- Beute entfernen und Limit buchen in EINEM Mutate, danach Auszahlung ueber EconomyService
+	-- Beute entnehmen + Limit buchen in EINEM Mutate
 	local ok, err = S.DataService.Mutate(player, "Fence", function(dd)
 		for id, n in pairs(sell) do
 			if (dd.Inventory.Items[id] or 0) < n then
@@ -558,203 +549,127 @@ function CrimeService.Fence(player)
 			dd.Inventory.Items[id] = rest > 0 and rest or nil
 		end
 		dd.Crime.CapWindowStart, dd.Crime.CapEarned = windowStart, earned + payout
-		dd.Crime.IllegalEarned += payout
 	end)
 	if not ok then
 		return false, err
 	end
-	local credited = S.EconomyService.Credit(player, "Cash", payout, "Hehler (illegal)")
-	if not credited then
-		-- Rueckabwicklung: Beute zurueck
+	local got, where = S.WantedService.AddIllegalIncome(player, payout, "Hehler")
+	if got <= 0 then
 		S.DataService.Mutate(player, "FenceRollback", function(dd)
 			for id, n in pairs(sell) do
 				dd.Inventory.Items[id] = (dd.Inventory.Items[id] or 0) + n
 			end
 			dd.Crime.CapEarned -= payout
-			dd.Crime.IllegalEarned -= payout
 		end)
 		return false, "Geschaeft geplatzt"
 	end
-	ledger(player, "Hehler", payout, string.format("Beute im Wert von $%d verkauft", value))
-	S.Log("Fence", player, nil, string.format("$%d (Wert $%d)", payout, value))
-	return true, string.format("Der Hehler zahlt dir $%d bar (Wert $%d, %d %% Abschlag)", payout, value, Crime.Fence.Cut * 100)
+	S.Log("Fence", player, nil, string.format("$%d (Wert $%d, %s)", payout, value, where))
+	if where == "black" then
+		return true, string.format("Verkauft fuer $%d - als Schwarzgeld gesperrt, bis die Fahndung endet", payout)
+	end
+	return true, string.format("Verkauft fuer $%d - aufs Konto gebucht (Wert $%d, %d %% Abschlag)", payout, value, Crime.Fence.Cut * 100)
 end
 
--- Abfragen -----------------------------------------------------------------------------------------------------
--- Polizei: aktive Ueberfaelle (MDT)
+-- Polizei / Status -----------------------------------------------------------------------------------------------
 function CrimeService.ActiveForPolice()
 	local list = {}
-	for id, h in pairs(heists) do
-		if h.State == "Active" then
-			local crew = 0
-			for _ in pairs(h.Crew) do
-				crew += 1
-			end
-			table.insert(list, { Id = id, Name = h.Cfg.Name, CallId = h.CallId, Crew = crew, Progress = h.Progress, Duration = h.Tier.Duration, X = h.Zone.Position.X, Z = h.Zone.Position.Z, Since = h.StartedAt })
+	if bank.State == "Fuse" or bank.State == "Open" then
+		local n = 0
+		for _ in pairs(bank.Crew) do
+			n += 1
 		end
+		local bm = bankModel()
+		local bp = bm and bm:GetPivot().Position or Vector3.zero
+		table.insert(list, { Id = "Bank", Name = Crime.Bank.Name, State = bank.State == "Fuse" and "Sprengsatz scharf" or "Tresor offen", Crew = n, CallId = bank.CallId, X = bp.X, Z = bp.Z })
+	end
+	if os.time() - jeweler.BrokenAt < 180 then
+		local jp = Vector3.zero
+		for _, m in ipairs(CollectionService:GetTagged("Destructible")) do
+			if m:GetAttribute("DKind") == "JewelCase" then
+				jp = m:GetPivot().Position
+				break
+			end
+		end
+		table.insert(list, { Id = "Jeweler", Name = Crime.Jeweler.Name, State = "Vitrinen eingeschlagen", Crew = 0, CallId = jeweler.CallId, X = jp.X, Z = jp.Z, Since = jeweler.BrokenAt })
 	end
 	return list
 end
 
--- Eigener Status (Spieler): Fahndung + laufender Ueberfall + Beute-Wert
-function CrimeService.State(player)
-	local d = S.DataService.Get(player)
-	local loot = 0
-	for id, v in pairs(Crime.LootValue) do
-		loot += (d.Inventory.Items[id] or 0) * v
-	end
-	return { WantedLevel = d.Record.WantedLevel or 0, LootValue = loot, Heists = d.Crime.Heists, IllegalEarned = d.Crime.IllegalEarned, Cooldowns = d.Crime.Cooldowns }
+function CrimeService.IsCrew(player)
+	return bank.Crew[player] == true and (bank.State == "Fuse" or bank.State == "Open") and inZone(player, bankZone(), 10)
 end
 
--- Vorbereitete Aktivitaeten: spaeter mit CrimeService.Register(\"Shoplifting\", fn) freischalten
+function CrimeService.OnArrest(player)
+	bank.Crew[player] = nil
+	publishBank()
+end
+
+function CrimeService.State(player)
+	return { Bank = bank.State, BankCrew = bank.Crew[player] == true, Wanted = S.WantedService.Status(player) }
+end
+
+-- Kompatibilitaet (Prompt 09): Abbrechen gibt es im neuen Ablauf nicht mehr
+function CrimeService.Cancel()
+	return false, "Nichts zum Abbrechen"
+end
+
 function CrimeService.Register(id, handler)
 	activities[id] = handler
 end
-
 function CrimeService.Activity(player, id, ...)
-	local cfg = Crime.Activities[id]
-	if not cfg or not cfg.Enabled or not activities[id] then
-		return false, "Diese Aktivitaet ist noch nicht verfuegbar"
+	local h = activities[id]
+	if not h or not (Crime.Activities[id] and Crime.Activities[id].Enabled) then
+		return false, "Nicht verfuegbar"
 	end
-	return activities[id](player, ...)
+	return h(player, ...)
 end
 
 -- Studio-Tests
 function CrimeService._setTestMinPolice(n)
 	testMinPolice = n
 end
-function CrimeService._resetCooldowns()
-	for _, h in pairs(heists) do
-		if h.State == "Cooldown" then
-			h.State = "Ready"
-			h.Progress = 0
-			if h.Cfg.Kind == "Cases" then
-				CrimeService.ResetCases(h.Id)
-			end
-			publish(h)
+function CrimeService._resetAll()
+	for _, c in ipairs(CollectionService:GetTagged("Destructible")) do
+		if c:GetAttribute("DKind") == "JewelCase" then
+			CrimeService.ResetCase(c)
 		end
 	end
-	for _, p in ipairs(Players:GetPlayers()) do
-		S.DataService.Mutate(p, "Test", function(d)
-			d.Crime.Cooldowns = {}
-		end)
-	end
-end
-
--- Hauptschleife (1 Hz, nur aktive Ueberfaelle) ------------------------------------------------------------------
-local function tick(h)
-	local zone = h.Zone
-	if not zone or not zone.Parent then
-		return finish(h, "Failed", "Tatort nicht verfuegbar")
-	end
-	-- Anwesenheit / Mitmachen
-	local anyInside = false
-	h.Inside = {}
-	for p in pairs(h.Crew) do
-		if not p.Parent or p:GetAttribute("Jailed") then
-			h.Crew[p] = nil
-		elseif not p:GetAttribute("Cuffed") and p:GetAttribute("Injury") ~= "Unconscious" and inZone(p, zone, 2) then
-			h.Inside[p] = true
-			anyInside = true
-		end
-	end
-	for _, p in ipairs(Players:GetPlayers()) do
-		if not h.Crew[p] and inZone(p, zone, 0) then
-			local d = S.DataService.Get(p)
-			if d and d.Job.Faction ~= "Police" and not d.Job.OnDuty and h.Cfg.Kind == "Vault" then
-				if addCrew(h, p) then
-					h.Inside[p] = true
-					anyInside = true
-				end
-			end
-		end
-	end
-	if anyInside then
-		h.Empty = 0
-		if h.Cfg.Kind == "Vault" then
-			h.Progress += 1
-		end
-	else
-		h.Empty += 1
-	end
-	if h.Cfg.Kind == "Cases" then
-		h.Progress += 1 -- Zeitfenster laeuft immer
-	end
-	publish(h)
-	pushCrew(h)
-	if h.Cfg.Kind == "Vault" and h.Progress >= h.Tier.Duration then
-		return finish(h, "Success")
-	end
-	if h.Cfg.Kind == "Cases" and h.Progress >= h.Tier.Duration then
-		return finish(h, "Success", "Zeit abgelaufen - verschwinde mit der Beute!")
-	end
-	if h.Empty >= h.Cfg.AbandonSeconds then
-		return finish(h, "Failed", "Tatort verlassen - Ueberfall beendet")
-	end
+	resetBank()
+	table.clear(lastAlert)
 end
 
 function CrimeService.Start()
 	folder = ReplicatedStorage:FindFirstChild("MiamiCrime") or Instance.new("Folder")
 	folder.Name = "MiamiCrime"
 	folder.Parent = ReplicatedStorage
-	for id, cfg in pairs(Crime.Heists) do
-		cfg.Id = id
-		local f = folder:FindFirstChild(id) or Instance.new("Configuration")
-		f.Name = id
-		f:SetAttribute("Name", cfg.Name)
-		f.Parent = folder
-		heists[id] = { Id = id, Cfg = cfg, State = "Ready", Progress = 0, Crew = {}, Inside = {}, Loot = {}, Rewarded = {} }
-		local zone = zoneOf(id)
-		if zone then
-			f:SetAttribute("X", zone.Position.X)
-			f:SetAttribute("Z", zone.Position.Z)
-		end
-		publish(heists[id])
-		f:SetAttribute("Alarm", false)
-	end
-	CrimeService.ResetCases("Jeweler")
-	-- Interaktionen
-	S.InteractionService.Register("HeistStart", function(player, inst)
-		local ok, msg = CrimeService.StartHeist(player, inst:GetAttribute("HeistId"))
-		S.Push(player, "Notify", { Text = tostring(msg), Kind = ok and "warning" or "error" })
-	end)
-	S.InteractionService.Register("HeistLoot", function(player, inst)
-		local ok, msg = CrimeService.LootCase(player, inst)
-		S.Push(player, "Notify", { Text = tostring(msg), Kind = ok and "success" or "error" })
-	end)
-	S.InteractionService.Register("Fence", function(player)
-		local d = S.DataService.Get(player)
-		local loot = {}
-		for id, v in pairs(Crime.LootValue) do
-			local n = d.Inventory.Items[id] or 0
-			if n > 0 then
-				table.insert(loot, { Id = id, Name = Items.Defs[id].Name, Count = n, Value = n * v, Net = math.floor(n * v * (1 - Crime.Fence.Cut)) })
-			end
-		end
-		local t = now()
-		local earned = (t - d.Crime.CapWindowStart >= 3600) and 0 or d.Crime.CapEarned
-		S.Push(player, "OpenFence", { Loot = loot, Cut = Crime.Fence.Cut, CapLeft = Crime.Fence.HourlyCap - earned })
-	end)
-	Players.PlayerRemoving:Connect(function(p)
-		for _, h in pairs(heists) do
-			h.Crew[p] = nil
-			if h.Inside then
-				h.Inside[p] = nil
-			end
-		end
-	end)
-	task.spawn(function()
-		while true do
-			task.wait(1)
-			for _, h in pairs(heists) do
-				if h.State == "Active" then
-					local ok, err = pcall(tick, h)
-					if not ok then
-						warn("[Crime] " .. tostring(err))
-					end
+	status("Bank")
+	status("Jeweler")
+	-- Ausgangszustand der Weltobjekte merken
+	for _, tag in ipairs({ "JewelItem", "BankLoot" }) do
+		for _, p in ipairs(CollectionService:GetTagged(tag)) do
+			for _, d in ipairs(p:GetDescendants()) do
+				if d:IsA("BasePart") then
+					d:SetAttribute("OrigTransp", d.Transparency)
 				end
 			end
+			p:SetAttribute("OrigTransp", p.Transparency)
 		end
+	end
+	S.DestructionService.RegisterKind("JewelCase", { CanStrike = jewelCanStrike, OnBroken = jewelBroken })
+	for _, c in ipairs(CollectionService:GetTagged("Destructible")) do
+		if c:GetAttribute("DKind") == "JewelCase" then
+			task.defer(CrimeService.ResetCase, c)
+		end
+	end
+	resetBank()
+	S.InteractionService.Register("JewelTake", takeJewel)
+	S.InteractionService.Register("BankPlant", plantBomb)
+	S.InteractionService.Register("BankLoot", takeBankLoot)
+	S.InteractionService.Register("Fence", function(player)
+		S.Push(player, "OpenFence", CrimeService.FenceOffer(player))
+	end)
+	Players.PlayerRemoving:Connect(function(p)
+		bank.Crew[p] = nil
 	end)
 end
 

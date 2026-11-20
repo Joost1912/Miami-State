@@ -41,6 +41,7 @@ local REQ_TEXT = {
 	NoLicense = "Du besitzt bereits einen Waffenschein",
 	CleanRecord = "Nicht moeglich: offene Fahndung oder Haftbefehl",
 	Age21 = "Mindestalter 21 Jahre",
+	NotOnDuty = "Nicht im Dienst",
 }
 
 -- Bedingung pruefen -> nil (ok) oder Grund
@@ -52,6 +53,8 @@ local function checkReq(player, d, req)
 		ok = (d.Inventory.Items.WeaponLicense or 0) == 0
 	elseif req == "CleanRecord" then
 		ok = not d.Record.Wanted and #d.Record.Warrants == 0
+	elseif req == "NotOnDuty" then
+		ok = not d.Job.OnDuty
 	elseif req == "Age21" then
 		local year = tonumber(os.date("!%Y")) or 2026
 		ok = d.Character.BirthYear > 0 and year - d.Character.BirthYear >= 21
@@ -106,7 +109,7 @@ function ShopService.Describe(player, shopId, inst)
 	end
 	return {
 		ShopId = shopId, Title = cat.Title, Subtitle = cat.Subtitle, Kind = cat.Kind or "Retail", Icon = cat.Icon,
-		Color = cat.Color, Info = cat.Info, Items = items,
+		Color = cat.Color, Info = cat.Info, Items = items, CashOnly = cat.CashOnly == true,
 	}
 end
 
@@ -134,6 +137,9 @@ function ShopService.Buy(player, p)
 	end
 	if p.Method ~= "Cash" and p.Method ~= "Bank" then
 		return false, "Ungueltige Zahlungsart"
+	end
+	if cat.CashOnly and p.Method ~= "Cash" then
+		return false, "Hier wird nur bar bezahlt"
 	end
 	if lastBuy[player] and os.clock() - lastBuy[player] < 0.4 then
 		return false, "Bitte kurz warten"

@@ -68,9 +68,39 @@ local function buildTool(itemId, def)
 	tool:SetAttribute("Mag", def.Weapon.Mag)
 	local dark, metal = Color3.fromRGB(34, 36, 40), Color3.fromRGB(78, 80, 86)
 	local wood = Color3.fromRGB(110, 74, 46)
-	local long = def.Weapon.Class == "Long"
+	local class = def.Weapon.Class
+	local long = class == "Long"
+	-- Prompt 15: Schlagwaffen und Elektroimpulsgeraet (Griff entlang Y, Schlagteil nach oben)
+	if class == "Melee" then
+		local bat = itemId == "BaseballBat"
+		local hm = piece(tool, nil, "Handle", Vector3.new(0.3, 1.1, 0.3), CFrame.new(), bat and Color3.fromRGB(70, 46, 30) or Color3.fromRGB(26, 26, 28), bat and Enum.Material.Wood or Enum.Material.Rubber)
+		hm.CFrame = CFrame.new(0, 50, 0)
+		piece(tool, hm, "Shaft", Vector3.new(bat and 2.4 or 1.8, bat and 0.42 or 0.2, bat and 0.42 or 0.2), CFrame.new(0, bat and 1.7 or 1.4, 0) * CFrame.Angles(0, 0, math.rad(90)), bat and Color3.fromRGB(196, 150, 96) or Color3.fromRGB(40, 40, 44), bat and Enum.Material.Wood or Enum.Material.Metal, Enum.PartType.Cylinder)
+		piece(tool, hm, "Knob", Vector3.new(0.4, 0.12, 0.4), CFrame.new(0, -0.58, 0), Color3.fromRGB(30, 30, 32), Enum.Material.SmoothPlastic)
+		tool.Grip = CFrame.new(0, -0.2, 0) * CFrame.Angles(math.rad(-90), 0, 0)
+		tool:SetAttribute("Melee", true)
+		return tool
+	elseif class == "Taser" then
+		local ht = piece(tool, nil, "Handle", Vector3.new(0.28, 0.7, 0.4), CFrame.new(), Color3.fromRGB(30, 30, 34), Enum.Material.SmoothPlastic)
+		ht.CFrame = CFrame.new(0, 50, 0)
+		piece(tool, ht, "Body", Vector3.new(0.34, 0.4, 1.0), CFrame.new(0, 0.48, -0.3), Color3.fromRGB(250, 210, 40), Enum.Material.SmoothPlastic)
+		piece(tool, ht, "Cartridge", Vector3.new(0.36, 0.36, 0.18), CFrame.new(0, 0.48, -0.86), Color3.fromRGB(30, 30, 34), Enum.Material.SmoothPlastic)
+		tool.Grip = CFrame.new(0, -0.15, 0.05)
+		return tool
+	end
 	local h = piece(tool, nil, "Handle", Vector3.new(0.28, 0.75, 0.42), CFrame.new(), dark, Enum.Material.SmoothPlastic)
 	h.CFrame = CFrame.new(0, 50, 0)
+	if class == "SMG" then
+		local len = (itemId == "MP5") and 1.7 or 1.15
+		piece(tool, h, "Receiver", Vector3.new(0.3, 0.42, len), CFrame.new(0, 0.48, -len / 2 + 0.3), dark, Enum.Material.Metal)
+		piece(tool, h, "Barrel", Vector3.new(0.5, 0.12, 0.12), CFrame.new(0, 0.55, -len + 0.05) * CFrame.Angles(0, math.rad(90), 0), metal, Enum.Material.Metal, Enum.PartType.Cylinder)
+		piece(tool, h, "Magazine", Vector3.new(0.18, 0.75, 0.26), CFrame.new(0, -0.05, -0.45), dark)
+		if itemId == "MP5" then
+			piece(tool, h, "Stock", Vector3.new(0.12, 0.36, 0.9), CFrame.new(0, 0.45, 0.6), dark, Enum.Material.Metal)
+		end
+		tool.Grip = CFrame.new(0, -0.15, 0.15)
+		return tool
+	end
 	if not long then
 		local slideLen = (itemId == "Pistol45") and 1.35 or 1.15
 		piece(tool, h, "Slide", Vector3.new(0.3, 0.32, slideLen), CFrame.new(0, 0.5, -slideLen / 2 + 0.25), itemId == "Revolver" and metal or dark, Enum.Material.Metal)
@@ -208,6 +238,9 @@ function WeaponService.Load(player, itemId)
 		return false, "Bitte kurz warten"
 	end
 	local ammo = def.Weapon.Ammo
+	if not ammo then
+		return false, def.Name .. " braucht keine Munition"
+	end
 	local moved = 0
 	local ok, err = S.DataService.Mutate(player, "WeaponLoad", function(d)
 		if (d.Inventory.Items[itemId] or 0) < 1 then

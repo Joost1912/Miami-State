@@ -1,18 +1,22 @@
--- Crime-HUD (Prompt 09): eigene ScreenGui "MiamiCrimeHUD" oben links (bestehende Anzeigen bleiben unberuehrt).
--- * Fahndungsstatus (nur eigener, kommt per privatem Push \"Wanted\")
--- * Ueberfall-Panel fuer Beteiligte (Push \"Heist\"): Status, Countdown, Beute, Polizei, Abbrechen
--- * Alarm-Meldung fuer Polizei im Dienst (oeffentlicher Status ReplicatedStorage.MiamiCrime) mit \"Einsatz uebernehmen\"
--- * Alarmlampen am Tatort blinken lokal (Tag HeistAlarmLight), Hehler-Fenster (Push \"OpenFence\")
+-- Crime-HUD (Prompt 09, Umbau Prompt 15): eigene ScreenGui "MiamiCrimeHUD".
+-- * GTA-Sterne oben rechts unter dem Geld (privater Push "Wanted" = WantedService.Status), lokaler Countdown,
+--   "VERFOLGUNG" waehrend die Polizei in der Naehe ist (Countdown pausiert serverseitig).
+-- * Polizei im Dienst: Raubmeldungen (Push "CrimeAlert", nur an PD) mit Ort/Uhrzeit, Wegpunkt und Einsatzuebernahme;
+--   Sterne ueber gesuchten Spielern (Push "WantedMarkers").
+-- * Alarmlampen am Tatort blinken lokal (Tag HeistAlarmLight + ReplicatedStorage.MiamiCrime.*.Alarm).
+-- * Hehler-Fenster (Push "OpenFence"): einzelne Beute-Stuecke oder alles verkaufen.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
 local TweenService = game:GetService("TweenService")
-local RunService = game:GetService("RunService")
 
 local C = {}
-local ctxRef, scr, wantedBox, heistBox, policeBox, fenceWin
-local heist -- letzter privater Ueberfallstatus
-local wanted = { Level = 0 }
+local ctxRef, scr, starBox, starLbls, infoLbl, pursuitLbl, alertBox, fenceWin
+local wanted = { Level = 0, Remaining = 0, BlackMoney = 0 }
+local receivedAt = os.clock()
+local alerts = {} -- Polizei: letzte Raubmeldungen
+local markers = {} -- [userId] = BillboardGui
+C.Changed = Instance.new("BindableEvent")
 
 function C.Close() end
 
@@ -21,149 +25,197 @@ local function fmtTime(s)
 	return string.format("%d:%02d", s // 60, s % 60)
 end
 
--- Fahndung ---------------------------------------------------------------------------------------------------
-local function renderWanted()
-	if not wantedBox then
-		return -- HUD noch nicht gebaut: Zustand ist gemerkt, Start() zeichnet nach
+-- aktueller Stand inkl. lokal heruntergezaehlter Restzeit (fuer KRIMINELL-App)
+function C.Get()
+	local w = table.clone(wanted)
+	if (w.Level or 0) > 0 and not w.Pursued and not w.Jailed then
+		w.Remaining = math.max(0, (w.Remaining or 0) - (os.clock() - receivedAt))
 	end
-	local UI, T = ctxRef.UI, ctxRef.UI.Theme
-	wantedBox:ClearAllChildren()
-	local lvl = wanted.Level or 0
-	wantedBox.Visible = lvl > 0
-	if lvl == 0 then
+	return w
+end
+
+-- Sterne ------------------------------------------------------------------------------------------------------
+local GOLD = Color3.fromRGB(255, 214, 90)
+local DIM = Color3.fromRGB(70, 74, 86)
+
+local function renderStars()
+	if not starBox then
 		return
 	end
-	local cfg = ctxRef.Config.Crime.WantedLevels[lvl]
-	UI.corner(wantedBox, 12)
-	UI.stroke(wantedBox, cfg.Color, 1.5, 0.2)
-	UI.pad(wantedBox, 10)
-	local pips = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(66, 18), Parent = wantedBox })
-	UI.list(pips, 4, true)
-	for i = 1, 3 do
-		local p = UI.new("Frame", { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = (i <= lvl) and cfg.Color or T.Panel2, Parent = pips })
-		UI.corner(p, 4)
-		p.Rotation = 45
+	local lvl = wanted.Level or 0
+	local max = wanted.MaxLevel or 5
+	local show = lvl > 0
+	if show and not starBox.Visible then
+		starBox.Visible = true
+		starBox.GroupTransparency = 1
+		TweenService:Create(starBox, TweenInfo.new(0.25), { GroupTransparency = 0 }):Play()
+	elseif not show then
+		starBox.Visible = false
 	end
-	UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(78, -2), Size = UDim2.new(1, -78, 0, 18), Font = T.FontBlack, TextSize = 14, TextColor3 = cfg.Color, TextXAlignment = Enum.TextXAlignment.Left, Text = cfg.Name:upper(), Parent = wantedBox })
-	local sub = UI.new("TextLabel", { Name = "Sub", BackgroundTransparency = 1, Position = UDim2.fromOffset(78, 16), Size = UDim2.new(1, -78, 0, 14), Font = T.Font, TextSize = 11, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = wanted.Reason or "", Parent = wantedBox })
-	if wanted.Until then
-		task.spawn(function()
-			while sub.Parent and wanted.Until do
-				local left = wanted.Until - os.time()
-				sub.Text = (wanted.Reason ~= "" and (wanted.Reason .. "  |  ") or "") .. (left > 0 and ("Stufe sinkt in " .. fmtTime(left)) or "...")
-				task.wait(1)
-			end
-		end)
+	for i, l in ipairs(starLbls) do
+		l.Visible = i <= max
+		l.TextColor3 = i <= lvl and GOLD or DIM
+		l.TextTransparency = i <= lvl and 0 or 0.35
 	end
+	pursuitLbl.Visible = show and wanted.Pursued == true
+end
+
+local function tickInfo()
+	if not infoLbl or (wanted.Level or 0) == 0 then
+		return
+	end
+	local w = C.Get()
+	local parts = {}
+	if w.Jailed then
+		table.insert(parts, "IN HAFT")
+	elseif w.Pursued then
+		table.insert(parts, "Countdown pausiert")
+	else
+		table.insert(parts, "Erlischt in " .. fmtTime(w.Remaining))
+	end
+	if (w.BlackMoney or 0) > 0 then
+		table.insert(parts, "Schwarzgeld " .. ctxRef.Format.money(w.BlackMoney))
+	end
+	infoLbl.Text = table.concat(parts, "  ·  ")
 end
 
 function C.Wanted(ctx, data)
 	ctxRef = ctx
 	local old = wanted.Level or 0
-	wanted = data or { Level = 0 }
-	renderWanted()
-	if (wanted.Level or 0) > old then
-		ctx.UI.toast("Fahndungsstufe: " .. ctx.Config.Crime.WantedLevels[wanted.Level].Name, "error")
-	end
-end
-
--- Ueberfall (Taeter) -------------------------------------------------------------------------------------------
-local function renderHeist()
-	if not heistBox then
-		return
-	end
-	local UI, T, F = ctxRef.UI, ctxRef.UI.Theme, ctxRef.Format
-	heistBox:ClearAllChildren()
-	local h = heist
-	heistBox.Visible = h ~= nil and (h.State == "Active" or h.Text ~= nil)
-	if not heistBox.Visible then
-		return
-	end
-	UI.corner(heistBox, 12)
-	local active = h.State == "Active"
-	UI.stroke(heistBox, active and T.Danger or T.Stroke, 1.5, 0.15)
-	UI.pad(heistBox, 12)
-	UI.list(heistBox, 6)
-	UI.label(heistBox, (active and "UEBERFALL LAEUFT  -  " or "UEBERFALL  -  ") .. (h.Name or ""):upper(), 13, { Font = T.FontBlack, TextColor3 = active and T.Danger or T.Text })
-	if active then
-		local remaining = (h.Duration or 0) - (h.Progress or 0)
-		local row = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = heistBox })
-		UI.new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(0.5, 0, 1, 0), Font = T.FontBlack, TextSize = 28, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Left, Text = fmtTime(remaining), Parent = row })
-		UI.new("TextLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.new(0.5, 0, 1, 0), Font = T.FontBold, TextSize = 12, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, Text = "Stufe: " .. (h.Tier or ""), Parent = row })
-		local bar = UI.new("Frame", { BackgroundColor3 = T.Panel2, Size = UDim2.new(1, 0, 0, 8), Parent = heistBox })
-		UI.corner(bar, 4)
-		local fill = UI.new("Frame", { BackgroundColor3 = T.Danger, Size = UDim2.new(math.clamp((h.Progress or 0) / math.max(1, h.Duration or 1), 0, 1), 0, 1, 0), Parent = bar })
-		UI.corner(fill, 4)
-		local hint
-		if h.CasesLeft and h.CasesLeft > 0 and (h.Id == "Jeweler") then
-			hint = string.format("Vitrinen uebrig: %d  -  Prompt an der Vitrine halten", h.CasesLeft)
-		elseif h.Inside then
-			hint = "Im Tresorbereich - Fortschritt laeuft"
-		else
-			hint = "Zurueck in den Tresorbereich! Fortschritt pausiert"
-		end
-		UI.label(heistBox, hint, 12, { TextColor3 = (h.Inside or h.Id == "Jeweler") and T.Success or T.Warning, Font = T.FontBold })
-	elseif h.Text then
-		UI.label(heistBox, h.Text, 12, { TextColor3 = T.Text, AutomaticSize = Enum.AutomaticSize.Y })
-	end
-	UI.label(heistBox, "Deine Beute: " .. F.money(h.Loot or 0) .. "   |   Polizei: " .. ((h.Units or 0) > 0 and (h.Units .. " Einheit(en) auf Anfahrt") or "alarmiert") .. (h.CallId and ("  (#" .. h.CallId .. ")") or ""), 11, { TextColor3 = T.Muted })
-	if active then
-		local b = UI.button(heistBox, h.Starter and "UEBERFALL ABBRECHEN" or "AUSSTEIGEN", "secondary", { Size = UDim2.new(1, 0, 0, 28), TextSize = 12 })
-		b.MouseButton1Click:Connect(function()
-			ctxRef.Request("Crime.Cancel", {})
-		end)
-	end
-end
-
-function C.Heist(ctx, data)
-	ctxRef = ctx
-	if data and data.State == "Left" then
-		heist = nil
-	else
-		heist = data
-	end
-	renderHeist()
-	if heist and heist.State ~= "Active" and heist.Text then
-		local snapshot = heist
-		task.delay(12, function()
-			if heist == snapshot then
-				heist = nil
-				renderHeist()
+	wanted = type(data) == "table" and data or { Level = 0 }
+	receivedAt = os.clock()
+	renderStars()
+	tickInfo()
+	C.Changed:Fire(wanted)
+	local lvl = wanted.Level or 0
+	if lvl > old and starBox then
+		-- kurzes Aufblinken der neuen Sterne
+		for i = old + 1, lvl do
+			local l = starLbls[i]
+			if l then
+				l.TextSize = 34
+				TweenService:Create(l, TweenInfo.new(0.35, Enum.EasingStyle.Back), { TextSize = 24 }):Play()
 			end
-		end)
+		end
 	end
 end
 
--- Polizei-Alarm -----------------------------------------------------------------------------------------------------
-local function renderPolice()
+-- Kompatibilitaet: alter Ueberfall-Push (Prompt 09) wird nicht mehr gesendet
+function C.Heist() end
+
+-- Polizei: Raubmeldungen --------------------------------------------------------------------------------------
+local function isCop()
+	local p = Players.LocalPlayer
+	return p:GetAttribute("Faction") == "Police" and p:GetAttribute("OnDuty") == true
+end
+
+local function renderAlerts()
+	if not alertBox then
+		return
+	end
 	local UI, T = ctxRef.UI, ctxRef.UI.Theme
-	local player = Players.LocalPlayer
-	policeBox:ClearAllChildren()
-	local isCop = player:GetAttribute("Faction") == "Police" and player:GetAttribute("OnDuty") == true
-	local folder = ReplicatedStorage:FindFirstChild("MiamiCrime")
-	local active = {}
-	if isCop and folder then
-		for _, f in ipairs(folder:GetChildren()) do
-			if f:GetAttribute("State") == "Active" then
-				table.insert(active, f)
+	for _, c in ipairs(alertBox:GetChildren()) do
+		if c:IsA("Frame") then
+			c:Destroy()
+		end
+	end
+	local now = os.clock()
+	for i = #alerts, 1, -1 do
+		if now - alerts[i].At > 120 or not isCop() then
+			table.remove(alerts, i)
+		end
+	end
+	for i, a in ipairs(alerts) do
+		local card = UI.new("Frame", { LayoutOrder = i, BackgroundColor3 = T.Bg, BackgroundTransparency = 0.18, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = alertBox })
+		UI.corner(card, 10)
+		UI.stroke(card, T.Danger, 1, 0.35)
+		UI.pad(card, 10)
+		UI.list(card, 4)
+		UI.label(card, "● " .. tostring(a.Name):upper(), 12, { Font = T.FontBlack, TextColor3 = T.Danger })
+		UI.label(card, string.format("%s  ·  %s Uhr%s", a.District or "?", a.Time or "--:--", a.CallId and ("  ·  #" .. a.CallId) or ""), 11, { TextColor3 = T.Text })
+		if a.Desc and a.Desc ~= "" then
+			UI.label(card, a.Desc, 11, { TextColor3 = T.Muted, AutomaticSize = Enum.AutomaticSize.Y })
+		end
+		local row = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 24), Parent = card })
+		UI.list(row, 6, true)
+		local wp = UI.button(row, "WEGPUNKT", "secondary", { Size = UDim2.new(0.5, -3, 1, 0), TextSize = 11 })
+		wp.MouseButton1Click:Connect(function()
+			ctxRef.Controllers.CityMap.Nav.SetTarget(a.X, a.Z, a.Name)
+		end)
+		local take = UI.button(row, "UEBERNEHMEN", "danger", { Size = UDim2.new(0.5, -3, 1, 0), TextSize = 11 })
+		take.MouseButton1Click:Connect(function()
+			if a.CallId then
+				ctxRef.Request("Dispatch.Attach", { Id = a.CallId })
+			else
+				ctxRef.Controllers.CityMap.Nav.SetTarget(a.X, a.Z, a.Name)
+			end
+		end)
+	end
+end
+
+function C.Alert(ctx, data)
+	ctxRef = ctx
+	if not isCop() or type(data) ~= "table" then
+		return
+	end
+	table.insert(alerts, 1, { Name = data.Name, District = data.District, X = data.X, Z = data.Z, Time = data.Time, CallId = data.CallId, Desc = data.Desc, At = os.clock() })
+	while #alerts > 3 do
+		table.remove(alerts)
+	end
+	ctx.UI.toast("RAUBMELDUNG: " .. tostring(data.Name) .. " - " .. tostring(data.District or ""), "error")
+	renderAlerts()
+	local s = Instance.new("Sound")
+	s.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+	s.Volume = 0.5
+	s.Parent = scr
+	s:Play()
+	task.delay(2, function()
+		s:Destroy()
+	end)
+end
+
+-- Polizei: Sterne ueber gesuchten Spielern ---------------------------------------------------------------------
+local lastMarkers = 0
+function C.Markers(ctx, list)
+	ctxRef = ctx
+	lastMarkers = os.clock()
+	local seen = {}
+	if isCop() and type(list) == "table" then
+		for _, m in ipairs(list) do
+			local p = Players:GetPlayerByUserId(m.UserId)
+			local head = p and p.Character and p.Character:FindFirstChild("Head")
+			if head and p ~= Players.LocalPlayer then
+				seen[m.UserId] = true
+				local bb = markers[m.UserId]
+				if not bb or not bb.Parent then
+					bb = Instance.new("BillboardGui")
+					bb.Name = "WantedMarker"
+					bb.Size = UDim2.fromOffset(110, 22)
+					bb.StudsOffset = Vector3.new(0, 2.6, 0)
+					bb.AlwaysOnTop = true
+					bb.MaxDistance = 260
+					local l = Instance.new("TextLabel")
+					l.Name = "Stars"
+					l.BackgroundTransparency = 1
+					l.Size = UDim2.fromScale(1, 1)
+					l.Font = Enum.Font.GothamBlack
+					l.TextSize = 18
+					l.TextColor3 = GOLD
+					l.TextStrokeTransparency = 0.3
+					l.Parent = bb
+					bb.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+					markers[m.UserId] = bb
+				end
+				bb.Adornee = head
+				bb.Stars.Text = string.rep("★", math.clamp(m.Stars or 1, 1, 5))
 			end
 		end
 	end
-	policeBox.Visible = #active > 0
-	if #active == 0 then
-		return
-	end
-	UI.corner(policeBox, 12)
-	UI.stroke(policeBox, T.Danger, 1.5, 0.1)
-	UI.pad(policeBox, 10)
-	UI.list(policeBox, 6)
-	for _, f in ipairs(active) do
-		UI.label(policeBox, "ALARM  -  " .. tostring(f:GetAttribute("Name")):upper(), 13, { Font = T.FontBlack, TextColor3 = T.Danger })
-		UI.label(policeBox, string.format("Einsatz #%d  |  Taeter: %d  |  Einheiten: %d  |  %s", f:GetAttribute("CallId") or 0, f:GetAttribute("CrewCount") or 0, f:GetAttribute("Units") or 0, ctxRef.Config.MapData.DistrictAt(f:GetAttribute("X") or 0, f:GetAttribute("Z") or 0)), 11, { TextColor3 = T.Text })
-		local b = UI.button(policeBox, "EINSATZ UEBERNEHMEN", "danger", { Size = UDim2.new(1, 0, 0, 26), TextSize = 12 })
-		b.MouseButton1Click:Connect(function()
-			ctxRef.Request("Dispatch.Attach", { Id = f:GetAttribute("CallId") })
-		end)
+	for id, bb in pairs(markers) do
+		if not seen[id] then
+			bb:Destroy()
+			markers[id] = nil
+		end
 	end
 end
 
@@ -229,53 +281,93 @@ function C.Fence(ctx, data)
 		fenceWin:Destroy()
 	end
 	fenceWin = UI.screen("MiamiFence", 21)
-	local _, content, close = UI.window(fenceWin, "Unbekannter", UDim2.fromOffset(420, 330), function()
+	local _, content, close = UI.window(fenceWin, "Hehler", UDim2.fromOffset(460, 440), function()
 		fenceWin:Destroy()
 		fenceWin = nil
 	end)
-	UI.list(content, 8)
-	UI.label(content, "\"Was hast du fuer mich? Ich zahle bar - mit Abschlag.\"", 13, { TextColor3 = T.Muted, Font = T.FontBold })
-	local total, net = 0, 0
-	for _, l in ipairs(data.Loot or {}) do
-		total += l.Value
-		net += l.Net
-		UI.label(content, string.format("%dx %s  -  Wert %s", l.Count, l.Name, F.money(l.Value)), 13)
-	end
-	if #(data.Loot or {}) == 0 then
-		UI.label(content, "Du hast nichts, was mich interessiert.", 13, { TextColor3 = T.Warning })
-	end
-	UI.label(content, string.format("Angebot: %s bar (%d %% Abschlag)  |  Limit diese Stunde: %s", F.money(math.min(net, data.CapLeft or 0)), (data.Cut or 0) * 100, F.money(math.max(0, data.CapLeft or 0))), 12, { TextColor3 = T.Success, Font = T.FontBold })
-	local b = UI.button(content, "VERKAUFEN", "primary", { Size = UDim2.new(1, 0, 0, 38) })
-	b.MouseButton1Click:Connect(function()
-		if ctx.Request("Crime.Fence", {}).ok then
-			close()
+	local function render(offer)
+		content:ClearAllChildren()
+		UI.pad(content, 16)
+		UI.list(content, 8)
+		offer = offer or {}
+		UI.label(content, "\"Schmuck und Gold nehme ich - gegen bar, mit Abschlag.\"", 13, { TextColor3 = T.Muted, Font = T.FontBold })
+		local list = UI.scroll(content, { Size = UDim2.new(1, 0, 0, 230) })
+		UI.list(list, 6)
+		for _, it in ipairs(offer.Items or {}) do
+			local row = UI.new("Frame", { BackgroundColor3 = T.Panel2, BackgroundTransparency = 0.2, Size = UDim2.new(1, -6, 0, 40), Parent = list })
+			UI.corner(row, 8)
+			UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -130, 1, 0), Font = T.FontBold, TextSize = 13, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Left, Text = string.format("%dx %s   %s/Stk.", it.Count, it.Name, F.money(it.Net)), Parent = row })
+			local b = UI.button(row, "VERKAUFEN", "secondary", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.fromOffset(104, 28), TextSize = 11 })
+			b.MouseButton1Click:Connect(function()
+				if ctx.Request("Crime.Fence", { ItemId = it.Id }).ok then
+					local r = ctx.Request("Crime.FenceOffer", nil, true)
+					render(r.ok and r.data or nil)
+				end
+			end)
 		end
-	end)
+		if #(offer.Items or {}) == 0 then
+			UI.label(list, "Du hast nichts, was mich interessiert.", 13, { TextColor3 = T.Warning })
+		end
+		UI.label(content, string.format("Gesamt: %s  ·  Abschlag %d %%  ·  Limit diese Stunde: %s", F.money(math.min(offer.Total or 0, offer.CapLeft or 0)), math.floor((offer.Cut or 0) * 100), F.money(offer.CapLeft or 0)), 12, { TextColor3 = T.Success, Font = T.FontBold })
+		if offer.Wanted then
+			UI.label(content, "Du wirst gesucht: Erloes wird als Schwarzgeld gefuehrt, bis die Fahndung endet.", 11, { TextColor3 = T.Warning, AutomaticSize = Enum.AutomaticSize.Y })
+		end
+		local b = UI.button(content, "ALLES VERKAUFEN", "primary", { Size = UDim2.new(1, 0, 0, 38) })
+		b.MouseButton1Click:Connect(function()
+			if ctx.Request("Crime.Fence", {}).ok then
+				close()
+			end
+		end)
+	end
+	render(data)
 end
 
 function C.Start(ctx)
 	ctxRef = ctx
 	local UI, T = ctx.UI, ctx.UI.Theme
 	scr = UI.screen("MiamiCrimeHUD", 7)
-	-- Prompt 10: unter der Spieluhr (oben links) einreihen
-	local top = math.max(game:GetService("GuiService"):GetGuiInset().Y, 36) + 72
-	wantedBox = UI.new("Frame", { Name = "Wanted", Position = UDim2.fromOffset(16, top), Size = UDim2.fromOffset(260, 52), BackgroundColor3 = T.Bg, BackgroundTransparency = 0.12, Visible = false, Parent = scr })
-	heistBox = UI.new("Frame", { Name = "Heist", Position = UDim2.fromOffset(16, top + 62), Size = UDim2.fromOffset(320, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = T.Bg, BackgroundTransparency = 0.08, Visible = false, Parent = scr })
-	task.defer(function()
-		renderWanted()
-		renderHeist()
+	-- Sterne oben rechts unter dem Geld
+	starBox = UI.new("CanvasGroup", { Name = "Stars", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 124), Size = UDim2.fromOffset(250, 58), BackgroundTransparency = 1, Visible = false, Parent = scr })
+	local row = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 28), Parent = starBox })
+	local l = UI.list(row, 2, true)
+	l.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	starLbls = {}
+	for i = 1, 5 do
+		starLbls[i] = UI.new("TextLabel", { LayoutOrder = i, BackgroundTransparency = 1, Size = UDim2.fromOffset(26, 28), Font = T.FontBlack, TextSize = 24, Text = "★", TextColor3 = DIM, TextStrokeTransparency = 0.35, Parent = row })
+	end
+	infoLbl = UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 28), Size = UDim2.new(1, 0, 0, 14), Font = T.FontBold, TextSize = 11, TextColor3 = Color3.fromRGB(220, 224, 234), TextStrokeTransparency = 0.5, TextXAlignment = Enum.TextXAlignment.Right, Text = "", Parent = starBox })
+	pursuitLbl = UI.new("TextLabel", { BackgroundColor3 = T.Danger, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 43), Size = UDim2.fromOffset(86, 15), Font = T.FontBlack, TextSize = 10, TextColor3 = Color3.new(1, 1, 1), Text = "VERFOLGUNG", Visible = false, Parent = starBox })
+	UI.corner(pursuitLbl, 4)
+	-- Polizei-Meldungen links unter dem oberen Rand
+	alertBox = UI.new("Frame", { Name = "PoliceAlerts", Position = UDim2.fromOffset(16, 120), Size = UDim2.fromOffset(300, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = scr })
+	UI.list(alertBox, 6)
+	renderStars()
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			tickInfo()
+			-- Blinken der "VERFOLGUNG"-Marke
+			if pursuitLbl.Visible then
+				pursuitLbl.BackgroundTransparency = pursuitLbl.BackgroundTransparency == 0 and 0.4 or 0
+			end
+			if #alerts > 0 then
+				renderAlerts()
+			end
+			-- Marker verfallen, wenn keine Aktualisierung mehr kommt (Dienstende)
+			if next(markers) and os.clock() - lastMarkers > 8 then
+				C.Markers(ctx, {})
+			end
+		end
 	end)
-	policeBox = UI.new("Frame", { Name = "PoliceAlert", Position = UDim2.fromOffset(16, top + 62), Size = UDim2.fromOffset(320, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = T.Bg, BackgroundTransparency = 0.08, Visible = false, Parent = scr })
-	-- oeffentlicher Status: Alarmlampen + Polizei-Meldung
+	-- oeffentlicher Status: Alarmlampen
 	local folder = ReplicatedStorage:WaitForChild("MiamiCrime", 30)
 	if folder then
 		local function hook(f)
 			local function update()
 				setAlarm(f.Name, f:GetAttribute("Alarm") == true)
-				renderPolice()
 			end
 			f.AttributeChanged:Connect(function(attr)
-				if attr == "Alarm" or attr == "State" or attr == "Units" or attr == "CrewCount" or attr == "CallId" then
+				if attr == "Alarm" then
 					update()
 				end
 			end)
@@ -286,12 +378,18 @@ function C.Start(ctx)
 		end
 		folder.ChildAdded:Connect(hook)
 	end
-	local player = Players.LocalPlayer
-	player:GetAttributeChangedSignal("OnDuty"):Connect(renderPolice)
-	player:GetAttributeChangedSignal("Faction"):Connect(renderPolice)
-	-- eigenen Status beim Start abfragen (Fahndung)
+	Players.LocalPlayer:GetAttributeChangedSignal("OnDuty"):Connect(function()
+		if not isCop() then
+			C.Markers(ctx, {})
+			renderAlerts()
+		end
+	end)
+	-- eigenen Status beim Start abfragen
 	task.delay(3, function()
-		ctx.Request("Crime.State", nil, true)
+		local r = ctx.Request("Crime.Status", nil, true)
+		if r.ok and r.data then
+			C.Wanted(ctx, r.data)
+		end
 	end)
 end
 

@@ -50,7 +50,7 @@ end
 -- Services laden
 local S = { Push = push, Log = log, Format = require(Shared.Format), Remotes = { Request = Request, Push = PushRemote, VehicleControl = VehicleControl, FireSpray = FireSpray } }
 -- Prompt 10: DealershipService (Autohaus/Garage/Tuning), PropertyService (Apartments), ActivityService (Downtown)
-for _, name in ipairs({ "DataService", "EconomyService", "InventoryService", "JobService", "PayrollService", "CharacterService", "InteractionService", "ShopService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "CrimeService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
+for _, name in ipairs({ "DataService", "EconomyService", "InventoryService", "JobService", "PayrollService", "CharacterService", "InteractionService", "ShopService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VendingService", "DealerService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
 	S[name] = require(ServicesFolder:WaitForChild(name))
 end
 S.DataService.SetPushRemote(PushRemote)
@@ -460,8 +460,38 @@ end
 A["Crime.Cancel"] = function(player)
 	return S.CrimeService.Cancel(player)
 end
-A["Crime.Fence"] = function(player)
-	return S.CrimeService.Fence(player)
+A["Crime.Fence"] = function(player, p)
+	local id = tbl(p).ItemId
+	if id ~= nil and typeof(id) ~= "string" then
+		return false, "Ungueltig"
+	end
+	return S.CrimeService.Fence(player, id)
+end
+A["Crime.FenceOffer"] = function(player)
+	return true, nil, S.CrimeService.FenceOffer(player)
+end
+-- Prompt 15: Fahndungsstatus fuer KRIMINELL-App und HUD (nur eigene Daten)
+A["Crime.Status"] = function(player)
+	return true, nil, S.WantedService.Status(player)
+end
+-- Prompt 15: einheitlicher Schlag (Taste F) - Ziel optional, der Server prueft Abstand/Takt/Zustand
+A["Melee.Strike"] = function(player, p)
+	return S.DestructionService.Strike(player, tbl(p).Target)
+end
+A["Vending.Buy"] = function(player, p)
+	return S.VendingService.Buy(player, tbl(p))
+end
+-- Prompt 15: Waffenschrank der Polizeiwache
+A["Police.Armory"] = function(player, p)
+	if typeof(tbl(p).ItemId) ~= "string" then
+		return false, "Ungueltig"
+	end
+	local ok, msg = S.PoliceService.TakeArmory(player, p.ItemId)
+	return ok, msg, S.PoliceService.ArmoryList(player)
+end
+A["Police.ArmoryReturn"] = function(player)
+	local ok, msg = S.PoliceService.ReturnArmory(player, false)
+	return ok, msg, S.PoliceService.ArmoryList(player)
 end
 A["Crime.State"] = function(player)
 	S.WantedService.PushState(player)
@@ -644,7 +674,7 @@ end
 
 -- Start
 S.DataService.Start()
-for _, name in ipairs({ "JobService", "PayrollService", "CharacterService", "InteractionService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "CrimeService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
+for _, name in ipairs({ "JobService", "PayrollService", "CharacterService", "InteractionService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VendingService", "DealerService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
 	S[name].Start()
 end
 -- Interaktionspunkte der Polizeiwache
@@ -821,26 +851,43 @@ if game:GetService("RunService"):IsStudio() then
 		return "MinPolice Test=" .. tostring(minPolice)
 	end
 	function C.CrimeReset()
-		S.CrimeService._resetCooldowns()
-		return "Cooldowns zurueckgesetzt"
+		S.CrimeService._resetAll()
+		return "Bank/Vitrinen zurueckgesetzt"
 	end
-	function C.HeistStartOnce(id)
-		local ok, msg = S.CrimeService.StartHeist(Players:GetPlayers()[1], id)
-		return tostring(ok) .. " " .. tostring(msg)
-	end
-	function C.LootCase(i)
-		local cases = S.CrimeService.Cases("Jeweler")
-		local ok, msg = S.CrimeService.LootCase(Players:GetPlayers()[1], cases[i])
-		return tostring(ok) .. " " .. tostring(msg)
-	end
-	function C.FenceSell()
-		local ok, msg = S.CrimeService.Fence(Players:GetPlayers()[1])
+	function C.FenceSell(itemId)
+		local ok, msg = S.CrimeService.Fence(Players:GetPlayers()[1], itemId)
 		return tostring(ok) .. " " .. tostring(msg)
 	end
 	function C.CrimeInfo()
 		local p = Players:GetPlayers()[1]
 		local d = S.DataService.Get(p)
-		return game:GetService("HttpService"):JSONEncode({ Wanted = d.Record.WantedLevel, WantedBool = d.Record.Wanted, Reason = d.Record.WantedReason, Crime = d.Crime, Loot = { d.Inventory.Items.MarkedCash, d.Inventory.Items.StolenJewelry }, Cash = d.Money.Cash, Police = S.CrimeService.ActiveForPolice() })
+		local defs = require(Shared.Config.Items).Defs
+		local loot = {}
+		for id, n in pairs(d.Inventory.Items) do
+			local def = defs[id]
+			if def and (def.Illegal or def.Category == "Loot") then
+				loot[id] = n
+			end
+		end
+		return game:GetService("HttpService"):JSONEncode({ Status = S.WantedService.Status(p), Crime = d.Crime, Loot = loot, Cash = d.Money.Cash, Bank = d.Money.Bank, Police = S.CrimeService.ActiveForPolice() })
+	end
+	-- Prompt 15: Fahndung setzen, Restzeit verkuerzen, Dealer heranholen, Schlag ausloesen
+	function C.SetStars(n, reason)
+		S.WantedService.Set(Players:GetPlayers()[1], n, reason or "Test")
+		return "Sterne=" .. tostring(n)
+	end
+	function C.WantedRemaining(sec)
+		S.DataService.Mutate(Players:GetPlayers()[1], "Test", function(d)
+			d.Record.WantedRemaining = sec
+		end)
+		return "Restzeit=" .. tostring(sec)
+	end
+	function C.DealerNear()
+		return tostring(S.DealerService._near(Players:GetPlayers()[1]))
+	end
+	function C.Strike(target)
+		local ok, msg, data = S.DestructionService.Strike(Players:GetPlayers()[1], target)
+		return game:GetService("HttpService"):JSONEncode({ ok = ok, msg = msg, data = data })
 	end
 	-- Prompt 16: Erstellungstest mit dem eigenen Profil. Sichert Charakter + Garderobe in einem eigenen Schluessel,
 	-- setzt den Charakter zurueck (Created = false). C.CharTestRestore() stellt alles wieder her.
@@ -895,11 +942,33 @@ if game:GetService("RunService"):IsStudio() then
 	function C.CrimeWipe()
 		local p = Players:GetPlayers()[1]
 		S.DataService.Mutate(p, "Test", function(d)
-			d.Crime = { Heists = 0, HeistsFailed = 0, IllegalEarned = 0, LastHeist = 0, CapWindowStart = 0, CapEarned = 0, Ledger = {}, Cooldowns = {}, Organization = "" }
-			d.Record.WantedLevel, d.Record.WantedUntil, d.Record.Wanted, d.Record.WantedReason = 0, 0, false, ""
+			d.Crime = { Heists = 0, HeistsFailed = 0, IllegalEarned = 0, LastHeist = 0, CapWindowStart = 0, CapEarned = 0, Ledger = {}, Cooldowns = {}, Organization = "", BlackMoney = 0, BlackEpisode = 0, BlackPaidOut = 0 }
+			d.Record.WantedLevel, d.Record.WantedUntil, d.Record.Wanted, d.Record.WantedReason, d.Record.WantedRemaining = 0, 0, false, "", 0
 			d.Inventory.Items.MarkedCash, d.Inventory.Items.StolenJewelry = nil, nil
 		end)
 		S.WantedService.PushState(p)
+		return "ok"
+	end
+	-- Prompt 15: Testverdaechtiger mit Sternen/Schwarzgeld; Inventar des Testers exakt setzen (Wiederherstellung)
+	function C.SuspectStars(n, black)
+		local s = S.JusticeService.TestTargets[-2001]
+		if not s then
+			return "kein Testverdaechtiger"
+		end
+		S.WantedService.Set(s, n, "Test")
+		if black then
+			S.DataService.Mutate(s, "Test", function(d)
+				d.Crime.BlackMoney = black
+			end)
+		end
+		return "ok"
+	end
+	function C.SetItems(json)
+		local items = game:GetService("HttpService"):JSONDecode(json)
+		S.DataService.Mutate(Players:GetPlayers()[1], "Test", function(d)
+			d.Inventory.Items = items
+			d.Weapons.Loaded = {}
+		end)
 		return "ok"
 	end
 	function C.Wanted(level)

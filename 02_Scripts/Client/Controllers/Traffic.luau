@@ -9,7 +9,8 @@ local CollectionService = game:GetService("CollectionService")
 
 local TR = {}
 -- Prompt 14: keine Passanten mehr (NPCs entfernt), nur Fahrzeugverkehr
-local MAX_CARS, MAX_PEDS = 10, 0
+-- Prompt 15: NPC-Verkehrsfahrzeuge entfernt (Spielerfahrzeuge, Autohaus und Garagen bleiben unberuehrt)
+local MAX_CARS, MAX_PEDS = 0, 0
 local CAR_SPEED = 38
 local RADIUS = 480
 local folder, nodes, adj

@@ -1,62 +1,125 @@
--- Kriminalitaet (Prompt 09): rein fiktive, abstrakte Gameplay-Mechaniken.
--- Der Server rechnet AUSSCHLIESSLICH mit diesen Werten (Clients zeigen sie nur an).
+-- Kriminalitaet (Prompt 09, Umbau Prompt 15): rein fiktive, abstrakte Gameplay-Mechaniken.
+-- Der Server rechnet AUSSCHLIESSLICH mit diesen Werten (Clients zeigen sie nur an). Alle Zeiten in Sekunden.
 local rgb = Color3.fromRGB
 local Crime = {}
 
--- Fahndungsstufen (Record.WantedLevel). Decay = Minuten bis zur naechst niedrigeren Stufe ohne neue Straftat.
+-- Fahndungssterne (Record.WantedLevel = Anzahl Sterne). Duration = Countdown, nach dem ALLE Sterne verfallen
+-- (laeuft nur online, nicht in Haft und nicht waehrend einer aktiven Verfolgung durch die Polizei).
+Crime.MaxWantedLevel = 5
 Crime.WantedLevels = {
-	[0] = { Name = "Unauffaellig", Color = rgb(80, 220, 140), Decay = 0 },
-	[1] = { Name = "Gesucht", Color = rgb(255, 196, 80), Decay = 10 },
-	[2] = { Name = "Hoch gesucht", Color = rgb(255, 130, 60), Decay = 15 },
-	[3] = { Name = "Prioritaetsfahndung", Color = rgb(255, 70, 80), Decay = 20 },
+	[0] = { Name = "Unauffaellig", Color = rgb(80, 220, 140), Duration = 0 },
+	[1] = { Name = "Gesucht", Color = rgb(255, 210, 90), Duration = 180 },
+	[2] = { Name = "Gesucht", Color = rgb(255, 180, 70), Duration = 300 },
+	[3] = { Name = "Hoch gesucht", Color = rgb(255, 140, 60), Duration = 420 },
+	[4] = { Name = "Prioritaetsfahndung", Color = rgb(255, 90, 70), Duration = 600 },
+	[5] = { Name = "Staatsweite Fahndung", Color = rgb(255, 50, 70), Duration = 900 },
 }
-Crime.MaxWantedLevel = 3
+-- Sterne je Straftat (werden zur aktuellen Anzahl addiert, maximal MaxWantedLevel). Countdown startet neu.
+Crime.Stars = {
+	Jeweler = 2, -- Vitrine im Juwelier eingeschlagen
+	Bank = 4, -- Tresor gesprengt
+	Vending = 1, -- Automat aufgebrochen
+	MDTWanted = 1, -- Fahndung durch die Polizei (mindestens)
+	Warrant = 2, -- Haftbefehl (mindestens)
+}
+-- Aktive Verfolgung: Polizist im Dienst in diesem Umkreis (mit Sichtlinie) -> Countdown pausiert ("Pause")
+-- oder wird auf die volle Zeit der aktuellen Stufe zurueckgesetzt ("Reset").
+Crime.Pursuit = { Radius = 110, LineOfSight = true, Rule = "Pause", GraceSeconds = 8 }
 
--- Ueberfaelle. Tiers = Schwierigkeitsstufen (Standard aktiv, weitere fuer spaetere Erweiterungen vorbereitet).
--- MinPolice: Polizisten im Dienst | Duration: Sekunden Arbeit im Ueberfallbereich | Reward: Gesamtbeute in $ (Spanne)
--- Cooldown: Sekunden bis zum naechsten Ueberfall dieses Ortes | Wanted: Fahndungsstufe der Taeter
-Crime.Heists = {
-	Bank = {
-		Name = "Miami State Bank", Kind = "Vault", CallCategory = "BankRobbery", CallName = "10-90 Bankueberfall - Miami State Bank",
-		DefaultTier = "Standard", MaxCrew = 4, Radius = 18, AbandonSeconds = 25, PlayerCooldown = 2700, MinPlayHours = 1,
-		Loot = "MarkedCash",
-		Tiers = {
-			{ Id = "Easy", Name = "Leicht (vorbereitet)", Enabled = false, MinPolice = 2, Duration = 90, Reward = { 2500, 3500 }, Cooldown = 1500, Wanted = 2 },
-			{ Id = "Standard", Name = "Standard", Enabled = true, MinPolice = 3, Duration = 150, Reward = { 4500, 6500 }, Cooldown = 1800, Wanted = 3 },
-			{ Id = "Hard", Name = "Schwer (vorbereitet)", Enabled = false, MinPolice = 5, Duration = 240, Reward = { 8000, 11000 }, Cooldown = 3600, Wanted = 3 },
-		},
-	},
-	Jeweler = {
-		Name = "Miami Gold Jewelers", Kind = "Cases", CallCategory = "JewelryRobbery", CallName = "10-90 Juwelierueberfall - Miami Gold Jewelers",
-		DefaultTier = "Standard", MaxCrew = 3, Radius = 22, AbandonSeconds = 25, PlayerCooldown = 1800,
-		Loot = "StolenJewelry", CaseHold = 3.5,
-		Tiers = {
-			{ Id = "Standard", Name = "Standard", Enabled = true, MinPolice = 2, Duration = 120, Reward = { 500, 800 }, Cooldown = 1200, Wanted = 2 }, -- Reward je Vitrine
-		},
+-- Schwarzgeld: illegale Einnahmen werden waehrend der Fahndung zurueckgehalten (Profil Crime.BlackMoney) und
+-- nach Ablauf aller Sterne automatisch aufs Bankkonto gebucht. Bei Inhaftierung wird es beschlagnahmt.
+Crime.BlackMoney = { PayoutAccount = "Bank" }
+
+-- Polizei
+Crime.ArrestReward = 2000 -- an den inhaftierenden Beamten, nur wenn der Taeter gesucht war (einmal je Inhaftierung)
+Crime.JailMinutesPerStar = 2 -- Mindesthaft = Sterne x Minuten (zusaetzlich zu den Tatbestaenden, max. Police.MaxJailMinutes)
+
+-- Schlag-/Zerstoerungssystem (Taste F)
+Crime.Melee = {
+	Reach = 7.5, -- Studs zwischen Spieler und Ziel
+	Cooldown = 0.55, -- Sekunden zwischen zwei Schlaegen (serverseitig)
+	BareDamage = 1, -- Schaden je Faustschlag
+	WeaponDamage = { BaseballBat = 2, PoliceBaton = 2 }, -- Schlagwaffen in der Hand
+}
+
+-- Soundeffekte (freie Creator-Store-Audios)
+Crime.Sounds = {
+	Punch = "rbxassetid://132504023010884", -- Treffer
+	Glass = "rbxassetid://132535085898211", -- Glas bricht
+	Explosion = "rbxassetid://138533090376585", -- Tresor gesprengt
+}
+
+-- Juwelier: Vitrinen einschlagen, Schmuck einzeln entnehmen
+Crime.Jeweler = {
+	Name = "Miami Gold Jewelers",
+	CaseHealth = 4, -- Treffer bis das Glas bricht (Schlaeger: halb so viele)
+	ResetSeconds = 600, -- Vitrine 10 Minuten ausser Betrieb, dann Glas + Schmuck neu
+	MinPolice = 0, -- Polizisten im Dienst noetig (0 = immer moeglich)
+	AlertCooldown = 120, -- PD-Meldung hoechstens alle 2 Minuten
+	TakeHold = 0.6, -- Haltezeit beim Entnehmen eines Schmuckstuecks
+	CallCategory = "JewelryRobbery", CallName = "10-90 Juwelierueberfall - Miami Gold Jewelers",
+}
+
+-- Bank: Sprengsatz am Tresor, danach Beute einzeln einpacken
+Crime.Bank = {
+	Name = "Miami State Bank",
+	BombItem = "BankBomb",
+	FuseSeconds = 12, -- Zuendzeit
+	PlantHold = 3, -- Prompt halten zum Anbringen
+	LootHold = 2.5, -- Prompt halten je Beutestueck
+	Cooldown = 1800, -- 30 Minuten bis der Tresor wieder verschlossen/gefuellt ist
+	MinPolice = 2,
+	PlayerCooldown = 2700,
+	MinPlayHours = 1,
+	-- Beute im Tresor (Positionen im Modell): Cash = Schwarzgeld je Stapel, Gold = Goldbarren, Jewelry = Schmuckschatulle
+	CashStack = { 900, 1500 },
+	JewelBox = { "LootNecklace", "LootWatch", "LootRing" }, -- zufaelliges Stueck je Schatulle
+	CallCategory = "BankRobbery", CallName = "10-90 Bankueberfall - Miami State Bank",
+}
+
+-- Essensautomaten: kaufen oder aufbrechen
+Crime.Vending = {
+	Health = 3, -- Treffer bis die Scheibe bricht
+	ResetSeconds = 300, -- 5 Minuten ausser Betrieb, danach neues Sortiment
+	MinProducts = 2, MaxProducts = 6,
+	ShowRadius = 160, -- Kartenmarker nur in der Naehe
+	AlertCooldown = 90,
+	CallCategory = "VendingRobbery", CallName = "Automat aufgebrochen",
+	-- Sortiment: Artikel aus Config.Items (Use "Vend"), Preis beim Kauf
+	Products = {
+		{ Id = "Cookie", Price = 3 }, { Id = "CandyBar", Price = 2 }, { Id = "Chips", Price = 3 }, { Id = "Pretzel", Price = 3 },
+		{ Id = "RushEnergy", Price = 4 }, { Id = "Soda", Price = 2 }, { Id = "WaterBottle", Price = 2 }, { Id = "IcedCoffee", Price = 4 },
 	},
 }
 
--- Hehler: wandelt Beute in Bargeld (ueber EconomyService, mit Abschlag und Stundenlimit)
+-- Illegale Dealer: wechselnde Standorte, Marker nur in der Naehe, Sortiment = Shops.Catalogs.Dealer
+Crime.Dealers = {
+	Active = 3, -- gleichzeitig aktive Dealer
+	RotateSeconds = { 900, 1500 }, -- Standortwechsel je Dealer
+	ShowRadius = 140, -- Kartenmarker nur in diesem Umkreis
+	MinSpotDistance = 600, -- Abstand zwischen aktiven Dealern
+	Catalog = "Dealer",
+	-- Standorte: Hinterhoefe der Ladenzeilen (Muellcontainer der Stadtueberarbeitung) + feste Zusatzpunkte
+	ExtraSpots = { Vector3.new(-252, 1.6, 1124), Vector3.new(-505, 1.6, 640), Vector3.new(-2410, 1.6, -1200) },
+}
+
+-- Hehler: Ankaufpreise je Beute stehen in Config.Items (Feld Value). Cut = Abschlag des Hehlers.
 Crime.Fence = {
-	Cut = 0.2, -- 20 % Abschlag
-	HourlyCap = 12000, -- max. $ illegale Einnahmen pro Spieler und Stunde
+	Cut = 0.15,
+	HourlyCap = 25000, -- max. $ Ankauf pro Spieler und Stunde
 	Range = 10,
 }
--- Wert je Beute-Einheit (Gegenstaende in Config.Items, Category "Loot")
-Crime.LootValue = { MarkedCash = 100, StolenJewelry = 250 }
 
--- Studio-Tests: Mindestanzahl Polizei aufheben (nur RunService:IsStudio() + Debug-Befehl)
+-- Bestehende Werte (Prompt 09), weiterhin genutzt
+Crime.LootValue = { MarkedCash = 100, StolenJewelry = 250 }
 Crime.StudioTestMinPolice = 0
 
 -- Vorbereitete Aktivitaeten (technische Grundlage, noch nicht spielbar). CrimeService.Register(id, handler) schaltet frei.
 Crime.Activities = {
-	Shoplifting = { Name = "Ladendiebstahl", Enabled = false, Wanted = 1, Charges = { "PC-201" }, Note = "Kassen in begehbaren Laeden (Tag Interactable/Register), kleine Beute, kurze Abklingzeit" },
-	CarTheft = { Name = "Fahrzeugdiebstahl", Enabled = false, Wanted = 2, Charges = { "PC-301" }, Note = "Geparkte NPC-Fahrzeuge (Tag ParkedCar), abstrakte Interaktion, Abgabe beim Hehler" },
-	IllegalRace = { Name = "Illegales Rennen", Enabled = false, Wanted = 1, Charges = { "PC-302" }, Note = "Start/Ziel-Marker, Teilnehmerliste, Einsatz bei Polizei als P2" },
-	NPCCrime = { Name = "Kriminelle NPC-Ereignisse", Enabled = false, Wanted = 0, Note = "Zufaellige Einsaetze fuer die Polizei (Ladenueberfall durch NPC, Verfolgung)" },
+	Shoplifting = { Name = "Ladendiebstahl", Enabled = false, Wanted = 1, Charges = { "PC-201" }, Note = "Kassen in begehbaren Laeden" },
+	CarTheft = { Name = "Fahrzeugdiebstahl", Enabled = false, Wanted = 2, Charges = { "PC-301" }, Note = "Abgabe beim Hehler" },
+	IllegalRace = { Name = "Illegales Rennen", Enabled = false, Wanted = 1, Charges = { "PC-302" }, Note = "Start/Ziel-Marker" },
 }
-
--- Spaeter: kriminelle Organisationen (Gruppen, gemeinsame Kasse, Reviere) - Profilfeld Crime.Organization vorbereitet
 Crime.Organizations = { Enabled = false, MaxMembers = 8 }
 
 return Crime

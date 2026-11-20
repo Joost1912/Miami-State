@@ -76,6 +76,7 @@ Police.CallCategories = {
 	-- Systemalarme (Prompt 09, nicht im 911-Menue waehlbar: werden von CrimeService ausgeloest)
 	{ Id = "BankRobbery", Name = "Bankueberfall", Services = { "Police" }, Priority = 1, System = true },
 	{ Id = "JewelryRobbery", Name = "Juwelierueberfall", Services = { "Police" }, Priority = 1, System = true },
+	{ Id = "VendingRobbery", Name = "Automat aufgebrochen", Services = { "Police" }, Priority = 3, System = true }, -- Prompt 15
 	{ Id = "Assault", Name = "Koerperverletzung", Services = { "Police", "EMS" }, Priority = 1 },
 	{ Id = "Theft", Name = "Diebstahl", Services = { "Police" }, Priority = 2 },
 	{ Id = "Accident", Name = "Verkehrsunfall", Services = { "Police", "EMS" }, Priority = 2 },
@@ -94,5 +95,13 @@ Police.SirenTones = {
 	{ Name = "Priority", SoundId = "rbxassetid://4832478256" },
 }
 Police.HornSoundId = "rbxassetid://4832500775"
+
+-- Prompt 15: Waffenschrank der Wache (Umkleide). MinRank = ab Dienstgrad (Index in Factions.Police.Ranks).
+-- Ausgegebene Ausruestung ist Dienstausruestung (Items mit Police = true) und wird bei Dienstende eingezogen.
+Police.Armory = {
+	{ Id = "PoliceBaton", MinRank = 1, Note = "Schlagstock - auch fuer das Schlagsystem (F)" },
+	{ Id = "PoliceTaser", MinRank = 2, Note = "Distanz-Elektroimpulsgeraet" },
+	{ Id = "PoliceG17", MinRank = 2, Loaded = 17, Note = "Dienstpistole, geladen ausgegeben" },
+}
 
 return Police

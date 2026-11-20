@@ -14,7 +14,7 @@ local Economy = require(Shared.Config.Economy)
 local Items = require(Shared.Config.Items)
 
 local DataService = {}
-DataService.SCHEMA_VERSION = 6
+DataService.SCHEMA_VERSION = 7
 DataService.STORE_NAME = "MiamiState_Players_v1"
 
 local LOCK_TIMEOUT = 600 -- Sekunden: verwaiste Locks (Server-Absturz) verfallen
@@ -55,6 +55,8 @@ local function defaults()
 			Wanted = false, WantedReason = "", JailSeconds = 0, LicensePoints = 0, LicenseSuspended = false, Arrests = 0,
 			-- Schema 5: Fahndungsstufe 0-3 (Config.Crime.WantedLevels) und Ablaufzeit der aktuellen Stufe
 			WantedLevel = 0, WantedUntil = 0,
+			-- Schema 7 (Prompt 15): Fahndungssterne 0-5, verbleibende Countdown-Sekunden (laeuft nur online)
+			WantedRemaining = 0,
 		},
 		-- Schema 5: Kriminalitaet - Statistik, Abklingzeiten, nachvollziehbares Buch ueber illegale Einnahmen
 		Crime = {
@@ -63,6 +65,8 @@ local function defaults()
 			Ledger = {}, -- { {T, Kind, Amount, Note} } (max. 30)
 			Cooldowns = {}, -- [HeistId] = os.time() bis zur naechsten Teilnahme
 			Organization = "", -- vorbereitet: kriminelle Organisationen
+			-- Schema 7 (Prompt 15): Schwarzgeld - wird bei Ablauf aller Sterne aufs Konto gebucht, bei Haft beschlagnahmt
+			BlackMoney = 0, BlackEpisode = 0, BlackPaidOut = 0,
 		},
 		FactionData = {
 			Police = { Badge = 0, Callsign = "", DutySeconds = 0, Arrests = 0, Citations = 0 },
@@ -151,6 +155,13 @@ local function migrate(data)
 	if (data.Version or 1) < 3 and data.Job and (data.Job.Faction == "Fire" or data.Job.Faction == "EMS") then
 		local Factions = require(Shared.Config.Factions)
 		data.Job.Rank = Factions[data.Job.Faction].LegacyRankMap[data.Job.Rank] or 1
+	end
+	-- Schema 6 -> 7: Fahndungssterne mit Countdown (bisherige Stufe 1-3 bleibt als Sternzahl erhalten)
+	if (data.Version or 1) < 7 and data.Record and (data.Record.WantedLevel or 0) > 0 then
+		local Crime = require(Shared.Config.Crime)
+		local lvl = math.clamp(data.Record.WantedLevel, 0, Crime.MaxWantedLevel)
+		data.Record.WantedLevel = lvl
+		data.Record.WantedRemaining = Crime.WantedLevels[lvl].Duration
 	end
 	data.Version = DataService.SCHEMA_VERSION
 	return data

@@ -111,6 +111,7 @@ function Hud.Start(ctx)
 	end
 	local hpFill = bar(0, 168, Color3.fromRGB(96, 196, 110))
 	local stFill = bar(172, 80, T.Accent) -- Status: Ausdauer/Dienst (Akzent), zeigt Dienststatus farbig
+	Hud.StaminaFill = stFill -- Prompt 15: Ausdauer (Sprint) steuert der Street-Controller
 	local function updateHealth()
 		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 		local f = hum and math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1) or 0

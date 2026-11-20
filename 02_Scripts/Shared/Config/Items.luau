@@ -58,7 +58,7 @@ Items.Defs = {
 	Soda = { Name = "Limonade", Category = "Food", Stack = 10, Use = "Consume", Desc = "Eiskalte Dose." },
 	EnergyDrink = { Name = "Energy-Drink", Category = "Food", Stack = 6, Use = "Consume", Desc = "Fuer lange Schichten." },
 	Sandwich = { Name = "Sandwich", Category = "Food", Stack = 6, Use = "Consume", Desc = "Frisch belegt." },
-	Chips = { Name = "Chips", Category = "Food", Stack = 10, Use = "Consume", Desc = "Salzig und knusprig." },
+	Chips = { Name = "Chips", Category = "Food", Stack = 10, Use = "Vend", HealPct = 0.1, Desc = "Salzig und knusprig. Gibt 10 % Lebenspunkte zurueck." },
 	Fruit = { Name = "Obst", Category = "Food", Stack = 10, Use = "Consume", Desc = "Florida-Orangen." },
 	Batteries = { Name = "Batterien", Category = "Misc", Stack = 10, Desc = "AA-Batterien." },
 	Sunscreen = { Name = "Sonnencreme", Category = "Misc", Stack = 3, Desc = "LSF 50 - Pflicht in Miami." },
@@ -71,8 +71,33 @@ Items.Defs = {
 	Crowbar = { Name = "Brechstange", Category = "Tools", Stack = 1, Desc = "Schweres Werkzeug." },
 	RepairKit = { Name = "Reparaturset", Category = "Tools", Stack = 3, Desc = "Fuer kleinere Reparaturen an Fahrzeugen (Funktion folgt)." },
 	-- Beute aus Ueberfaellen (Prompt 09): illegal, beim Hehler zu Bargeld, von der Polizei beschlagnahmbar
-	MarkedCash = { Name = "Markierte Geldbuendel", Category = "Loot", Stack = 120, Illegal = true, Desc = "Je $100, aus einem Banktresor. Nur beim Hehler verwertbar - die Polizei sucht danach." },
-	StolenJewelry = { Name = "Gestohlener Schmuck", Category = "Loot", Stack = 40, Illegal = true, Desc = "Je $250 Wert. Nur beim Hehler verwertbar." },
+	MarkedCash = { Name = "Markierte Geldbuendel", Category = "Loot", Stack = 120, Illegal = true, Value = 100, Desc = "Je $100, aus einem Banktresor. Nur beim Hehler verwertbar - die Polizei sucht danach." },
+	StolenJewelry = { Name = "Gestohlener Schmuck", Category = "Loot", Stack = 40, Illegal = true, Value = 250, Desc = "Je $250 Wert. Nur beim Hehler verwertbar." },
+	-- Prompt 15: Beute einzeln (Juwelier-Vitrinen, Banktresor). Value = Ankaufswert beim Hehler (vor Abschlag)
+	LootWatch = { Name = "Luxusuhr (gestohlen)", Category = "Loot", Stack = 10, Illegal = true, Value = 900, Desc = "Aus einer Juwelier-Vitrine. Nur beim Hehler verwertbar." },
+	LootNecklace = { Name = "Diamantkette (gestohlen)", Category = "Loot", Stack = 10, Illegal = true, Value = 1200, Desc = "Aus einer Juwelier-Vitrine. Nur beim Hehler verwertbar." },
+	LootRing = { Name = "Goldring (gestohlen)", Category = "Loot", Stack = 15, Illegal = true, Value = 450, Desc = "Aus einer Juwelier-Vitrine. Nur beim Hehler verwertbar." },
+	LootBracelet = { Name = "Armband (gestohlen)", Category = "Loot", Stack = 10, Illegal = true, Value = 650, Desc = "Aus einer Juwelier-Vitrine. Nur beim Hehler verwertbar." },
+	LootEarrings = { Name = "Ohrringe (gestohlen)", Category = "Loot", Stack = 10, Illegal = true, Value = 550, Desc = "Aus einer Juwelier-Vitrine. Nur beim Hehler verwertbar." },
+	GoldBar = { Name = "Goldbarren", Category = "Loot", Stack = 8, Illegal = true, Value = 2500, Desc = "Aus dem Tresor der Miami State Bank. Nur beim Hehler verwertbar." },
+	-- Prompt 15: illegale Gegenstaende (nur beim Dealer). Illegal = immer beschlagnahmbar, Verlust bei Inhaftierung
+	BankBomb = { Name = "Sprengsatz", Category = "Tools", Stack = 2, Illegal = true, Desc = "Oeffnet den Tresor der Miami State Bank. Am Tresor anbringen (E halten)." },
+	ViperPistol = { Name = "Viper .50", Category = "Weapons", Stack = 1, Illegal = true, Weapon = { Ammo = "Ammo50", Mag = 7, Class = "Handgun" }, Desc = "Schwere Pistole vom Schwarzmarkt (Spielgegenstand)." },
+	MP5 = { Name = "MP5", Category = "Weapons", Stack = 1, Illegal = true, Weapon = { Ammo = "Ammo9mm", Mag = 30, Class = "SMG" }, Desc = "Maschinenpistole vom Schwarzmarkt (Spielgegenstand)." },
+	MicroSMG = { Name = "Micro-SMG", Category = "Weapons", Stack = 1, Illegal = true, Weapon = { Ammo = "Ammo9mm", Mag = 20, Class = "SMG" }, Desc = "Kompakte Maschinenpistole vom Schwarzmarkt (Spielgegenstand)." },
+	SawnOff = { Name = "Abgesaegte Flinte", Category = "Weapons", Stack = 1, Illegal = true, Weapon = { Ammo = "Ammo12g", Mag = 2, Class = "Long" }, Desc = "Illegal umgebaute Flinte (Spielgegenstand)." },
+	Ammo50 = { Name = ".50-Munition", Category = "Ammo", Stack = 42, Illegal = true, Desc = "Fuer Viper .50 - nur auf dem Schwarzmarkt." },
+	-- Prompt 15: legale Schlagwaffe (Waffenladen, Waffenschein noetig) - verstaerkt Schlaege (Taste F)
+	BaseballBat = { Name = "Baseballschlaeger", Category = "Weapons", Stack = 1, Weapon = { Class = "Melee", Mag = 0 }, Desc = "Aus Hartholz. Mit Waffenschein legal. Zerstoert Vitrinen und Automaten schneller (Taste F)." },
+	-- Prompt 15: Dienstausruestung Polizei (Waffenschrank der Wache, wird bei Dienstende eingezogen)
+	PoliceG17 = { Name = "G17 Dienstpistole", Category = "Weapons", Stack = 1, Police = true, Weapon = { Ammo = "Ammo9mm", Mag = 17, Class = "Handgun" }, Desc = "Dienstwaffe der Miami State Police." },
+	PoliceTaser = { Name = "Distanz-Elektroimpulsgeraet", Category = "Weapons", Stack = 1, Police = true, Weapon = { Class = "Taser", Mag = 0 }, Desc = "Dienstausruestung (Spielgegenstand)." },
+	PoliceBaton = { Name = "Schlagstock", Category = "Weapons", Stack = 1, Police = true, Weapon = { Class = "Melee", Mag = 0 }, Desc = "Dienstausruestung, Teleskopschlagstock." },
+	-- Prompt 15: Essensautomaten (Use "Vend": HealPct = Anteil der max. Lebenspunkte, Stamina = Ausdauer voll)
+	Cookie = { Name = "Cookie", Category = "Food", Stack = 10, Use = "Vend", HealPct = 0.25, Desc = "Schoko-Cookie. Gibt 25 % Lebenspunkte zurueck." },
+	CandyBar = { Name = "Schokoriegel", Category = "Food", Stack = 10, Use = "Vend", HealPct = 0.15, Desc = "Gibt 15 % Lebenspunkte zurueck." },
+	Pretzel = { Name = "Brezel-Snack", Category = "Food", Stack = 10, Use = "Vend", HealPct = 0.15, Desc = "Salzig. Gibt 15 % Lebenspunkte zurueck." },
+	RushEnergy = { Name = "Rush Energy", Category = "Food", Stack = 6, Use = "Vend", Stamina = 1, Desc = "Energy-Drink aus dem Automaten. Fuellt die Ausdauer komplett auf." },
 	-- Juwelier
 	Watch = { Name = "Armbanduhr", Category = "Valuables", Stack = 3, Desc = "Edelstahl-Chronograph." },
 	GoldRing = { Name = "Goldring", Category = "Valuables", Stack = 5, Desc = "14 Karat." },
@@ -114,7 +139,7 @@ Items.Defs = {
 	HotDog = { Name = "Hot Dog", Category = "Food", Stack = 5, Use = "Meal", Amount = 4, Desc = "Mit Senf und Roestzwiebeln." }, -- Prompt 12
 }
 
-Items.MaxSlots = 24
+Items.MaxSlots = 32 -- Prompt 15: mehr Platz fuer einzelne Beutestuecke
 
 Items.StartInventory = { Phone = 1, IDCard = 1, DriversLicense = 1, WaterBottle = 2, Snack = 2, Bandage = 1 }
 

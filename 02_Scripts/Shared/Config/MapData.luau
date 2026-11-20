@@ -49,14 +49,30 @@ MapData.POICategories = {
 	{ Id = "Jeweler", Name = "Juwelier", Icon = "💎", Color = Color3.fromRGB(170, 110, 255), Mini = false },
 	{ Id = "Guns", Name = "Waffenhaendler", Icon = "🎯", Color = Color3.fromRGB(200, 120, 60), Mini = false },
 	{ Id = "Club", Name = "Clubs & Unterhaltung", Icon = "🎵", Color = Color3.fromRGB(255, 72, 168), Mini = false },
-	{ Id = "Restaurant", Name = "Restaurants & Cafes", Icon = "🍴", Color = Color3.fromRGB(240, 190, 60), Mini = false },
-	{ Id = "Shop", Name = "Geschaefte", Icon = "🛍", Color = Color3.fromRGB(64, 224, 255), Mini = false },
-	{ Id = "Parking", Name = "Parkhaus", Icon = "🅿", Color = Color3.fromRGB(80, 140, 255), Mini = false },
+	{ Id = "Restaurant", Name = "Restaurants & Cafes", Icon = "🍴", Color = Color3.fromRGB(240, 190, 60), Mini = false, Detail = true },
+	{ Id = "Shop", Name = "Geschaefte", Icon = "🛍", Color = Color3.fromRGB(64, 224, 255), Mini = false, Detail = true },
+	{ Id = "Parking", Name = "Parkhaus", Icon = "🅿", Color = Color3.fromRGB(80, 140, 255), Mini = false, Detail = true },
 	{ Id = "Jobs", Name = "Arbeit & Behoerden", Icon = "💼", Color = Color3.fromRGB(200, 150, 90), Mini = true },
 	-- Prompt 10
 	{ Id = "Home", Name = "Apartments", Icon = "🏢", Color = Color3.fromRGB(120, 200, 140), Mini = true },
-	{ Id = "Leisure", Name = "Freizeit", Icon = "🎳", Color = Color3.fromRGB(170, 110, 255), Mini = false },
+	{ Id = "Leisure", Name = "Freizeit", Icon = "🎳", Color = Color3.fromRGB(170, 110, 255), Mini = false, Detail = true },
 }
+
+-- Prompt 15: Kartenbereinigung. "Detail"-Kategorien und Geldautomaten erscheinen auf der Stadtkarte erst beim
+-- Hineinzoomen (MapData.DetailZoom), auf der Minimap nie. Temporaere/illegale Orte (Dealer, Automaten) kommen
+-- nur ueber den Server-Push "NearbyPOI" - also nur in der Naehe des Spielers.
+MapData.DetailZoom = 2.2
+MapData.NearbyCategories = {
+	Dealer = { Id = "Dealer", Name = "Strassenhaendler", Icon = "🕶", Color = Color3.fromRGB(150, 60, 200) },
+	Vending = { Id = "Vending", Name = "Snackautomat", Icon = "🥤", Color = Color3.fromRGB(60, 200, 120) },
+}
+function MapData.IsDetail(p)
+	if p[2] == "Geldautomat" then
+		return true
+	end
+	local c = MapData.Category(p[1])
+	return c.Detail == true
+end
 
 function MapData.Category(id)
 	for _, c in ipairs(MapData.POICategories) do

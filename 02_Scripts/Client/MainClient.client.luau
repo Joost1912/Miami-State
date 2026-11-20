@@ -196,6 +196,19 @@ Push.OnClientEvent:Connect(function(kind, data)
 		controllers.Crime.Heist(ctx, data)
 	elseif kind == "OpenFence" then
 		controllers.Crime.Fence(ctx, data)
+	-- Prompt 15: Fahndung/Raub/Automaten/Dealer/Waffenschrank
+	elseif kind == "CrimeAlert" then
+		controllers.Crime.Alert(ctx, data)
+	elseif kind == "WantedMarkers" then
+		controllers.Crime.Markers(ctx, data)
+	elseif kind == "NearbyPOI" then
+		controllers.CityMap.SetNearby(data)
+	elseif kind == "OpenVending" then
+		controllers.Street.Vending(ctx, data)
+	elseif kind == "OpenArmory" then
+		controllers.Street.Armory(ctx, data)
+	elseif kind == "Stamina" then
+		controllers.Street.Stamina(ctx, data)
 	-- Prompt 10: Autohaus/Garage/Tuning, Immobilien, Aktivitaeten
 	elseif kind == "OpenVehicles" then
 		ctx.Open("Vehicles", data)
@@ -278,10 +291,11 @@ controllers.Phone.Start(ctx)
 task.spawn(controllers.FireTools.Start, ctx)
 controllers.WeaponHud.Start(ctx)
 task.spawn(controllers.Crime.Start, ctx)
+controllers.Street.Start(ctx) -- Prompt 15: Taste F (Schlag), Sprint/Ausdauer, Automat, Waffenschrank
 controllers.Activity.Start(ctx)
 controllers.Work.Start(ctx)
 controllers.PhoneComms.Start(ctx) -- Prompt 12
-task.spawn(controllers.Traffic.Start, ctx) -- Prompt 12: clientseitiger NPC-Verkehr und Passanten
+-- Prompt 15: NPC-Verkehr entfernt (Traffic.luau bleibt erhalten, wird aber nicht mehr gestartet)
 controllers.Lott.Start(ctx) -- Prompt 13: LOTT-App und Mietanzeige
 controllers.PhoneApps.Start(ctx) -- alle Handy-Apps im Handy (keine separaten Fenster)
 
