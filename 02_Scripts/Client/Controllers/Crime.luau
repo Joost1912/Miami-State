@@ -23,6 +23,9 @@ end
 
 -- Fahndung ---------------------------------------------------------------------------------------------------
 local function renderWanted()
+	if not wantedBox then
+		return -- HUD noch nicht gebaut: Zustand ist gemerkt, Start() zeichnet nach
+	end
 	local UI, T = ctxRef.UI, ctxRef.UI.Theme
 	wantedBox:ClearAllChildren()
 	local lvl = wanted.Level or 0
@@ -66,6 +69,9 @@ end
 
 -- Ueberfall (Taeter) -------------------------------------------------------------------------------------------
 local function renderHeist()
+	if not heistBox then
+		return
+	end
 	local UI, T, F = ctxRef.UI, ctxRef.UI.Theme, ctxRef.Format
 	heistBox:ClearAllChildren()
 	local h = heist
@@ -255,6 +261,10 @@ function C.Start(ctx)
 	local top = math.max(game:GetService("GuiService"):GetGuiInset().Y, 36) + 72
 	wantedBox = UI.new("Frame", { Name = "Wanted", Position = UDim2.fromOffset(16, top), Size = UDim2.fromOffset(260, 52), BackgroundColor3 = T.Bg, BackgroundTransparency = 0.12, Visible = false, Parent = scr })
 	heistBox = UI.new("Frame", { Name = "Heist", Position = UDim2.fromOffset(16, top + 62), Size = UDim2.fromOffset(320, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = T.Bg, BackgroundTransparency = 0.08, Visible = false, Parent = scr })
+	task.defer(function()
+		renderWanted()
+		renderHeist()
+	end)
 	policeBox = UI.new("Frame", { Name = "PoliceAlert", Position = UDim2.fromOffset(16, top + 62), Size = UDim2.fromOffset(320, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = T.Bg, BackgroundTransparency = 0.08, Visible = false, Parent = scr })
 	-- oeffentlicher Status: Alarmlampen + Polizei-Meldung
 	local folder = ReplicatedStorage:WaitForChild("MiamiCrime", 30)

@@ -97,6 +97,65 @@ local function clearAccessories(char)
 	end
 end
 
+-- Accessoire zuerst an die Figur verschieben, dann anlegen. Sonst entstehen die angeschweissten Teile weit entfernt
+-- und werden bei StreamingEnabled ggf. nie an den Client uebertragen (z.B. Lobby bei y=1500).
+local function attach(h, char, acc)
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local handle = acc:FindFirstChild("Handle")
+	if root and handle then
+		local delta = root.Position - handle.Position
+		for _, p in ipairs(acc:GetDescendants()) do
+			if p:IsA("BasePart") then
+				p.CFrame = p.CFrame + delta
+			end
+		end
+	end
+	h:AddAccessory(acc)
+end
+
+-- Kleidungs-Accessoires (Hut, Brille, Schuhe) anlegen
+local function addAccessories(h, char, cur)
+	local hat = Clothing.Defs[cur.Hat or ""]
+	if hat and HATS[hat.Model] then
+		local parts, cf = HATS[hat.Model](hat.Color)
+		attach(h, char, accessory("Hat", "HatAttachment", cf, parts))
+	end
+	local gl = Clothing.Defs[cur.Glasses or ""]
+	if gl then
+		-- Brillengestell auf Augenhoehe (unter den Augenbrauen), Glaeser direkt darunter
+		attach(h, char, accessory("Glasses", "FaceFrontAttachment", CFrame.new(0, -0.04, 0.03), glassesParts(gl)))
+	end
+	local shoes = Clothing.Defs[cur.Shoes or ""]
+	if shoes and char:FindFirstChild("LeftFoot") then
+		for _, side in ipairs({ "Left", "Right" }) do
+			local foot = char:FindFirstChild(side .. "Foot")
+			if foot then
+				local sz = foot.Size
+				local acc = accessory("Shoe" .. side, side .. "FootAttachment", CFrame.new(0, sz.Y * 0.1, -0.02), {
+					{ Size = Vector3.new(sz.X + 0.08, sz.Y * 0.95, sz.Z + 0.14), Color = shoes.Color, Material = Enum.Material.SmoothPlastic },
+					{ Name = "Sole", Size = Vector3.new(sz.X + 0.1, 0.08, sz.Z + 0.16), Color = Color3.fromRGB(235, 235, 230), Offset = CFrame.new(0, -sz.Y * 0.47, 0) },
+				})
+				attach(h, char, acc)
+			end
+		end
+	end
+end
+
+-- Prompt 16: von CharacterService.ApplyLook (Aussehen V2) aufgerufen - nur Accessoires, Farben macht ApplyLook
+function ClothingService.WearAccessories(player, cur)
+	local d = S.DataService.Get(player)
+	local h = hum(player)
+	local char = player.Character
+	if not d or not h or not char then
+		return
+	end
+	clearAccessories(char)
+	if d.Job.OnDuty and UNIFORM[d.Job.Faction] then
+		return
+	end
+	addAccessories(h, char, cur or d.Wardrobe.Current)
+end
+
 -- Aktuelle Kleidung anlegen (oder entfernen, wenn im Dienst)
 function ClothingService.Apply(player)
 	local d = S.DataService.Get(player)
@@ -104,6 +163,14 @@ function ClothingService.Apply(player)
 	local char = player.Character
 	if not d or not h or not char or not d.Character.Created then
 		return
+	end
+	-- Aussehen V2 (Prompt 16): ein einheitlicher Weg ueber CharacterService.ApplyLook
+	if S.CharacterService.IsV2 and S.CharacterService.IsV2(player) then
+		if d.Job.OnDuty and UNIFORM[d.Job.Faction] then
+			clearAccessories(char) -- Uniform hat Vorrang (Haare bleiben)
+			return
+		end
+		return S.CharacterService.ApplyLook(player)
 	end
 	clearAccessories(char)
 	if d.Job.OnDuty and UNIFORM[d.Job.Faction] then
@@ -136,29 +203,7 @@ function ClothingService.Apply(player)
 		end
 	end
 	-- Accessoires (nach ApplyDescription, das fremde Accessoires zuruecksetzen kann)
-	local hat = Clothing.Defs[cur.Hat or ""]
-	if hat and HATS[hat.Model] then
-		local parts, cf = HATS[hat.Model](hat.Color)
-		h:AddAccessory(accessory("Hat", "HatAttachment", cf, parts))
-	end
-	local gl = Clothing.Defs[cur.Glasses or ""]
-	if gl then
-		h:AddAccessory(accessory("Glasses", "FaceFrontAttachment", CFrame.new(0, -0.18, 0.02), glassesParts(gl)))
-	end
-	local shoes = Clothing.Defs[cur.Shoes or ""]
-	if shoes and char:FindFirstChild("LeftFoot") then
-		for _, side in ipairs({ "Left", "Right" }) do
-			local foot = char:FindFirstChild(side .. "Foot")
-			if foot then
-				local sz = foot.Size
-				local acc = accessory("Shoe" .. side, side .. "FootAttachment", CFrame.new(0, sz.Y * 0.1, -0.02), {
-					{ Size = Vector3.new(sz.X + 0.08, sz.Y * 0.95, sz.Z + 0.14), Color = shoes.Color, Material = Enum.Material.SmoothPlastic },
-					{ Name = "Sole", Size = Vector3.new(sz.X + 0.1, 0.08, sz.Z + 0.16), Color = Color3.fromRGB(235, 235, 230), Offset = CFrame.new(0, -sz.Y * 0.47, 0) },
-				})
-				h:AddAccessory(acc)
-			end
-		end
-	end
+	addAccessories(h, char, cur)
 end
 
 -- Im Kleidungsgeschaeft?
@@ -289,6 +334,9 @@ function ClothingService.Reset(player)
 	local why = guard(player)
 	if why then
 		return false, why
+	end
+	if S.CharacterService.IsV2 and S.CharacterService.IsV2(player) then
+		return false, "Dein Charakter traegt eigene Kleidung - waehle sie in der Umkleide"
 	end
 	local ok, err = S.DataService.Mutate(player, "ClothingReset", function(d)
 		d.Wardrobe.Current = {}

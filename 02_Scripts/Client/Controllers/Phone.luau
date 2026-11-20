@@ -1,4 +1,6 @@
 -- Smartphone (Taste U oder HUD-Knopf): erscheint links am Bildschirmrand, auf Mobilgeraeten skaliert.
+-- Alle Apps laufen IM Handy (keine separaten Fenster). Groessere Apps (Karte, Jobs, Firmen, Immobilien, Garage,
+-- Polizei, Fire/EMS) liegen im Controller PhoneApps und ersetzen beim Start die Open-Funktionen hier.
 -- Apps sind in Phone.Apps registriert ({Id, Name, Icon, Color, Open = function(ctx, page) ... end});
 -- neue Apps einfach dort ergaenzen. Alle Aktionen laufen ueber den Server (ctx.Request).
 local Players = game:GetService("Players")
@@ -36,7 +38,8 @@ local function clearPage()
 	return page
 end
 
-local function appHeader(title, color)
+-- onBack (optional): Zurueck-Pfeil fuehrt zu einer Unterseite statt zum Startbildschirm
+local function appHeader(title, color, onBack)
 	local UI = ctxRef.UI
 	local p = clearPage()
 	p.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
@@ -47,7 +50,11 @@ local function appHeader(title, color)
 	UI.new("Frame", { BorderSizePixel = 0, BackgroundColor3 = color or T().Panel2, Position = UDim2.new(0, 0, 1, -24), Size = UDim2.new(1, 0, 0, 24), Parent = head })
 	local back = UI.new("TextButton", { BackgroundTransparency = 1, Size = UDim2.fromOffset(46, 46), Font = T().FontBlack, TextSize = 26, TextColor3 = Color3.new(1, 1, 1), Text = "‹", Parent = head })
 	back.MouseButton1Click:Connect(function()
-		Phone.Home()
+		if onBack then
+			onBack()
+		else
+			Phone.Home()
+		end
 	end)
 	UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(46, 0), Size = UDim2.new(1, -56, 1, 0), Font = T().FontBlack, TextSize = 17, TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left, Text = title, Parent = head })
 	local content = UI.scroll(p, { Position = UDim2.fromOffset(12, 54), Size = UDim2.new(1, -24, 1, -60), ScrollBarThickness = 3 })
@@ -88,6 +95,16 @@ local Apps = {}
 -- Prompt 12: Bausteine fuer ausgelagerte Apps (PhoneComms: Nachrichten, Telefon)
 Phone.Helpers = { appHeader = appHeader, card = card, small = small }
 Phone.Apps = Apps
+
+function Phone.Reopen(id)
+	for _, a in ipairs(Apps) do
+		if a.Id == id then
+			a.Open(ctxRef)
+			return
+		end
+	end
+	Phone.Home()
+end
 
 local function comingSoon(name, text)
 	return function()
@@ -214,7 +231,7 @@ table.insert(Apps, { Id = "Bank", Name = "Bank", Icon = "💳", Color = Color3.f
 				return
 			end
 			if ctxRef.Request(a[2], { Amount = n, TxId = ctxRef.TxId() }).ok then
-				Apps[3].Open()
+				Phone.Reopen("Bank")
 			end
 		end)
 	end
@@ -259,7 +276,7 @@ table.insert(Apps, { Id = "Bank", Name = "Bank", Icon = "💳", Color = Color3.f
 			return
 		end
 		if ctxRef.Request("Bank.Transfer", { Target = others[idx].UserId, Amount = n, Note = note.Text, TxId = ctxRef.TxId(), Mobile = true }).ok then
-			Apps[3].Open()
+			Phone.Reopen("Bank")
 		end
 	end)
 	-- Umsaetze
@@ -304,7 +321,7 @@ table.insert(Apps, { Id = "Vehicles", Name = "Fahrzeug", Icon = "🚗", Color = 
 			local park = UI.button(row, "Einparken", "secondary", { Size = UDim2.new(0.5, -3, 1, 0), TextSize = 12 })
 			park.MouseButton1Click:Connect(function()
 				if ctxRef.Request("Vehicle.ParkOwned", { Id = v.Id }).ok then
-					Apps[4].Open()
+					Phone.Reopen("Vehicles")
 				end
 			end)
 		else
@@ -313,7 +330,7 @@ table.insert(Apps, { Id = "Vehicles", Name = "Fahrzeug", Icon = "🚗", Color = 
 				local res = ctxRef.Request("Vehicle.SpawnOwned", { Id = v.Id })
 				if res.ok and res.data then
 					ctxRef.Controllers.CityMap.Nav.SetTarget(res.data.X, res.data.Z, res.data.Label, res.data.Y)
-					Apps[4].Open()
+					Phone.Reopen("Vehicles")
 				end
 			end)
 		end
@@ -382,7 +399,7 @@ table.insert(Apps, { Id = "Contacts", Name = "Kontakte", Icon = "👥", Color = 
 		del.MouseButton1Click:Connect(function()
 			if ctxRef.Request("Phone.RemoveContact", { UserId = ct.UserId }).ok then
 				task.wait(0.2)
-				Apps[6].Open()
+				Phone.Reopen("Contacts")
 			end
 		end)
 	end
@@ -479,7 +496,7 @@ table.insert(Apps, { Id = "Settings", Name = "Einstellungen", Icon = "⚙", Colo
 		UI.new("UIGradient", { Rotation = 45, Color = ColorSequence.new(colors[1], colors[2]), Parent = b })
 		b.MouseButton1Click:Connect(function()
 			save("Wallpaper", i)
-			Apps[8].Open()
+			Phone.Reopen("Settings")
 		end)
 	end
 	small(c, "Grafikqualitaet stellst du im Roblox-Menue (Esc > Einstellungen) ein. Steuerung: siehe Hilfe-App.", 11)
@@ -538,6 +555,10 @@ function Phone.Home()
 	-- Prompt 14: Wochentag + Tag/Nacht (frueher oben links im HUD)
 	UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 48), Size = UDim2.new(1, 0, 0, 16), Font = T().FontBold, TextSize = 12, TextColor3 = Color3.fromRGB(230, 234, 245), TextStrokeTransparency = 0.7, Text = gameDay(), Parent = p })
 	for _, app in ipairs(Apps) do
+		-- app.Visible (optional): App nur zeigen, wenn sie fuer den Spieler Sinn ergibt (z.B. Dienst-App nur fuer Fraktionen)
+		if app.Visible and not app.Visible() then
+			continue
+		end
 		local cell = UI.new("Frame", { BackgroundTransparency = 1, Parent = grid })
 		local icon = UI.new("TextButton", { AutoButtonColor = true, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 0), Size = UDim2.fromOffset(54, 54), BackgroundColor3 = app.Color, Text = app.Icon, TextSize = 28, Font = T().FontBold, TextColor3 = Color3.new(1, 1, 1), Parent = cell })
 		UI.corner(icon, 16)

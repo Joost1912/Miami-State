@@ -364,6 +364,10 @@ end
 local function sendToCell(target)
 	local j = jail[target]
 	local r = root(target)
+	-- Prompt 16: in der Charakter-Lobby noch nicht verlegen (passiert bei "Spiel betreten" ueber OnEnter)
+	if typeof(target) == "Instance" and target:GetAttribute("InLobby") then
+		return
+	end
 	if j and j.Cell and r then
 		r.CFrame = j.Cell.CFrame * CFrame.new(math.random(-2, 2), 1, math.random(-2, 2))
 	end
@@ -763,6 +767,13 @@ function JusticeService.ReleaseAllBy(officer)
 	end
 end
 
+-- Prompt 16: nach "Spiel betreten" eine fortgesetzte Haft antreten
+function JusticeService.OnEnter(player)
+	if jail[player] then
+		sendToCell(player)
+	end
+end
+
 function JusticeService.Start()
 	-- Haftzeit herunterzaehlen, Ausbruch verhindern, regelmaessig speichern
 	task.spawn(function()
@@ -771,6 +782,8 @@ function JusticeService.Start()
 			for target, j in pairs(jail) do
 				if (typeof(target) == "Instance" and not target.Parent) then
 					jail[target] = nil
+				elseif typeof(target) == "Instance" and target:GetAttribute("InLobby") then
+					-- Charakterauswahl: Haftzeit laeuft erst im Spiel weiter
 				else
 					j.Remaining -= 1
 					target:SetAttribute("JailRemaining", math.max(0, math.floor(j.Remaining)))

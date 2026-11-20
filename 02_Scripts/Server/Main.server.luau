@@ -50,7 +50,7 @@ end
 -- Services laden
 local S = { Push = push, Log = log, Format = require(Shared.Format), Remotes = { Request = Request, Push = PushRemote, VehicleControl = VehicleControl, FireSpray = FireSpray } }
 -- Prompt 10: DealershipService (Autohaus/Garage/Tuning), PropertyService (Apartments), ActivityService (Downtown)
-for _, name in ipairs({ "DataService", "EconomyService", "InventoryService", "JobService", "PayrollService", "CharacterService", "InteractionService", "ShopService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "CrimeService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService" }) do
+for _, name in ipairs({ "DataService", "EconomyService", "InventoryService", "JobService", "PayrollService", "CharacterService", "InteractionService", "ShopService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "CrimeService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
 	S[name] = require(ServicesFolder:WaitForChild(name))
 end
 S.DataService.SetPushRemote(PushRemote)
@@ -127,6 +127,19 @@ A["Profile.Get"] = function(player)
 	return true
 end
 
+-- Prompt 16: Charakter-Vorschau (Lobby), Charakterauswahl, Spiel betreten, Friseur
+A["Character.Preview"] = function(player, p)
+	return S.CharacterService.Preview(player, p)
+end
+A["Character.Info"] = function(player)
+	return S.LoginService.Info(player)
+end
+A["Character.Enter"] = function(player)
+	return S.LoginService.Enter(player)
+end
+A["Barber.Apply"] = function(player, p)
+	return S.CharacterService.Barber(player, p)
+end
 A["Character.Create"] = function(player, p)
 	return S.CharacterService.Create(player, p)
 end
@@ -586,7 +599,12 @@ for _, svc in pairs(S) do
 end
 
 -- Dispatcher
-local NEEDS_CHARACTER = { ["Profile.Get"] = false, ["Character.Create"] = false }
+local NEEDS_CHARACTER = { ["Profile.Get"] = false, ["Character.Create"] = false, ["Character.Preview"] = false, ["Character.Info"] = false, ["Phone.SaveSettings"] = false }
+-- Prompt 16: vor "Spiel betreten" (Charakter-Lobby) nur diese Aktionen
+local LOGIN_OK = {
+	["Profile.Get"] = true, ["Character.Create"] = true, ["Character.Preview"] = true, ["Character.Info"] = true, ["Character.Enter"] = true,
+	["Phone.SaveSettings"] = true, ["Crime.State"] = true, ["Job.Info"] = true, ["Players.List"] = true,
+}
 local DETAINED_OK = { ["Profile.Get"] = true, ["Players.List"] = true, ["Job.Info"] = true }
 -- Bewusstlose Spieler: nur Hilfe rufen, Krankenhaus, lesen
 local UNCONSCIOUS_OK = { ["Profile.Get"] = true, ["Medical.CallHelp"] = true, ["Medical.Respawn"] = true, ["Phone.Server"] = true, ["Job.Info"] = true }
@@ -603,6 +621,9 @@ Request.OnServerInvoke = function(player, action, payload)
 	end
 	if NEEDS_CHARACTER[action] ~= false and not d.Character.Created then
 		return { ok = false, msg = "Erstelle zuerst deinen Charakter" }
+	end
+	if not LOGIN_OK[action] and not S.LoginService.IsEntered(player) then
+		return { ok = false, msg = "Bitte zuerst das Spiel betreten" }
 	end
 	if player:GetAttribute("Injury") == "Unconscious" and not UNCONSCIOUS_OK[action] then
 		return { ok = false, msg = "Nicht moeglich - du bist bewusstlos" }
@@ -623,7 +644,7 @@ end
 
 -- Start
 S.DataService.Start()
-for _, name in ipairs({ "JobService", "PayrollService", "CharacterService", "InteractionService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "CrimeService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService" }) do
+for _, name in ipairs({ "JobService", "PayrollService", "CharacterService", "InteractionService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "CrimeService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
 	S[name].Start()
 end
 -- Interaktionspunkte der Polizeiwache
@@ -821,6 +842,56 @@ if game:GetService("RunService"):IsStudio() then
 		local d = S.DataService.Get(p)
 		return game:GetService("HttpService"):JSONEncode({ Wanted = d.Record.WantedLevel, WantedBool = d.Record.Wanted, Reason = d.Record.WantedReason, Crime = d.Crime, Loot = { d.Inventory.Items.MarkedCash, d.Inventory.Items.StolenJewelry }, Cash = d.Money.Cash, Police = S.CrimeService.ActiveForPolice() })
 	end
+	-- Prompt 16: Erstellungstest mit dem eigenen Profil. Sichert Charakter + Garderobe in einem eigenen Schluessel,
+	-- setzt den Charakter zurueck (Created = false). C.CharTestRestore() stellt alles wieder her.
+	local BACKUP_STORE = "MiamiState_TestBackup_v1"
+	function C.CharTestBegin()
+		local p = Players:GetPlayers()[1]
+		local d = S.DataService.Get(p)
+		if not d.Character.Created then
+			return "kein Charakter vorhanden"
+		end
+		local HS = game:GetService("HttpService")
+		local backup = HS:JSONEncode({ Character = d.Character, Wardrobe = d.Wardrobe, Items = d.Inventory.Items })
+		local ok, err = pcall(function()
+			game:GetService("DataStoreService"):GetDataStore(BACKUP_STORE):SetAsync("User_" .. p.UserId, backup)
+		end)
+		if not ok then
+			return "Sicherung fehlgeschlagen - abgebrochen: " .. tostring(err)
+		end
+		S.DataService.Mutate(p, "Test", function(dd)
+			dd.Character = { Created = false, Id = "", Slot = 1, FirstName = "", LastName = "", Gender = "", BirthYear = 0, Appearance = { Skin = 1, Height = 2, Build = 2 }, CreatedAt = 0, LastPosition = {} }
+		end)
+		S.DataService.Save(p, false)
+		return "gesichert und zurueckgesetzt (" .. #backup .. " Bytes)"
+	end
+	function C.CharTestRestore()
+		local p = Players:GetPlayers()[1]
+		local raw
+		local ok, err = pcall(function()
+			raw = game:GetService("DataStoreService"):GetDataStore(BACKUP_STORE):GetAsync("User_" .. p.UserId)
+		end)
+		if not ok or not raw then
+			return "keine Sicherung gefunden: " .. tostring(err)
+		end
+		local b = game:GetService("HttpService"):JSONDecode(raw)
+		S.DataService.Mutate(p, "Test", function(dd)
+			dd.Character = b.Character
+			dd.Wardrobe = b.Wardrobe
+			dd.Inventory.Items = b.Items
+		end)
+		S.DataService.Save(p, false)
+		return "wiederhergestellt: " .. tostring(b.Character.FirstName) .. " " .. tostring(b.Character.LastName)
+	end
+	function C.SafeSpawnTest(x, y, z)
+		local cf = S.LoginService.SafeSpawnAt(Vector3.new(x, y, z))
+		return cf and tostring(cf.Position) or "ungueltig -> Startpunkt"
+	end
+	function C.LoginState()
+		local p = Players:GetPlayers()[1]
+		local d = S.DataService.Get(p)
+		return game:GetService("HttpService"):JSONEncode({ Created = d.Character.Created, Id = d.Character.Id, Name = d.Character.FirstName .. " " .. d.Character.LastName, Look = d.Character.Appearance, LastPos = d.Character.LastPosition, Wardrobe = d.Wardrobe.Current, Seq = d.Meta.SaveSeq, Version = d.Version, Entered = S.LoginService.IsEntered(p), InLobby = p:GetAttribute("InLobby") })
+	end
 	function C.CrimeWipe()
 		local p = Players:GetPlayers()[1]
 		S.DataService.Mutate(p, "Test", function(d)
@@ -931,4 +1002,6 @@ if game:GetService("RunService"):IsStudio() then
 		return C[cmd] and C[cmd](...) or "unbekannter Befehl"
 	end
 end
+ReplicatedStorage:SetAttribute("GameVersion", "0.16")
+ReplicatedStorage:SetAttribute("ServerStarted", os.time())
 print("[MIAMI STATE] Server gestartet" .. (S.DataService.IsMock() and " (Ersatzspeicher - Studio ohne API-Zugriff)" or ""))

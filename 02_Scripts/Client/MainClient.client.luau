@@ -33,6 +33,7 @@ local ctx = {
 		Properties = require(Shared.Config.Properties),
 		Work = require(Shared.Config.Work), -- Prompt 11
 		Lott = require(Shared.Config.Lott), -- Prompt 13
+		Appearance = require(Shared.Config.Appearance), -- Prompt 16
 		-- generierte Kartendaten (Schritt 22_MapExport); fehlen sie, laufen Karte/Minimap nicht
 		MapGeo = Shared.Config:FindFirstChild("MapGeo") and require(Shared.Config.MapGeo) or nil,
 	},
@@ -40,6 +41,7 @@ local ctx = {
 	ProfileChanged = profileChanged.Event,
 	MapExtraApplied = false,
 	OpenMenu = nil, -- Name des offenen Menues
+	Entered = false, -- Prompt 16: erst nach "Spiel betreten" sind Menues/HUD/Steuerung frei
 }
 
 function ctx.TxId()
@@ -119,6 +121,10 @@ function ctx.Open(name, ...)
 		end
 		return
 	end
+	-- Prompt 16: vor dem Spieleinstieg (Lobby/Charaktererstellung) keine Spielmenues
+	if not ctx.Entered then
+		return
+	end
 	if ctx.OpenMenu and controllers[ctx.OpenMenu] and controllers[ctx.OpenMenu].Close then
 		controllers[ctx.OpenMenu].Close()
 	end
@@ -137,15 +143,11 @@ end
 -- Push-Ereignisse vom Server
 Push.OnClientEvent:Connect(function(kind, data)
 	if kind == "Profile" then
-		local first = ctx.Profile == nil
+		-- Charaktererstellung/-auswahl steuert der Login-Controller (Prompt 16)
 		ctx.Profile = data
 		profileChanged:Fire(data)
-		if first and not data.Character.Created then
-			ctx.Open("CharacterCreator")
-		elseif data.Character.Created and ctx.OpenMenu == "CharacterCreator" then
-			controllers.CharacterCreator.Close()
-			ctx.Closed("CharacterCreator")
-		end
+	elseif kind == "Entered" then
+		task.spawn(controllers.Login.OnEntered)
 	elseif kind == "Notify" then
 		UI.toast(data.Text, data.Kind)
 	elseif kind == "OpenBank" then
@@ -260,11 +262,13 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		else
 			ctx.Open(name)
 		end
-	elseif input.KeyCode == Enum.KeyCode.X then
+	elseif input.KeyCode == Enum.KeyCode.X and ctx.Entered then
 		controllers.Interact.TargetNearest(ctx)
 	end
 end)
 
+-- Prompt 16: Login zuerst (sperrt HUD/Steuerung bis "Spiel betreten")
+controllers.Login.Start(ctx)
 controllers.Hud.Start(ctx)
 controllers.Overlays.Start(ctx)
 controllers.CityMap.Start(ctx)
@@ -279,6 +283,10 @@ controllers.Work.Start(ctx)
 controllers.PhoneComms.Start(ctx) -- Prompt 12
 task.spawn(controllers.Traffic.Start, ctx) -- Prompt 12: clientseitiger NPC-Verkehr und Passanten
 controllers.Lott.Start(ctx) -- Prompt 13: LOTT-App und Mietanzeige
+controllers.PhoneApps.Start(ctx) -- alle Handy-Apps im Handy (keine separaten Fenster)
+
+-- Loading Screen (ReplicatedFirst): Oberflaeche ist bereit
+player:SetAttribute("ClientReady", true)
 
 -- Profil anfordern (falls der erste Push vor dem Laden dieses Skripts kam)
 task.spawn(function()

@@ -14,7 +14,7 @@ local Economy = require(Shared.Config.Economy)
 local Items = require(Shared.Config.Items)
 
 local DataService = {}
-DataService.SCHEMA_VERSION = 5
+DataService.SCHEMA_VERSION = 6
 DataService.STORE_NAME = "MiamiState_Players_v1"
 
 local LOCK_TIMEOUT = 600 -- Sekunden: verwaiste Locks (Server-Absturz) verfallen
@@ -32,14 +32,23 @@ local function defaults()
 	end
 	return {
 		Version = DataService.SCHEMA_VERSION,
-		Character = { Created = false, FirstName = "", LastName = "", Gender = "", BirthYear = 0, Appearance = { Skin = 1, Height = 2, Build = 2 }, CreatedAt = 0 },
+		-- Schema 6 (Prompt 16): eindeutige Charakter-ID, Platz, letzte gueltige Position; Appearance.V = 2 -> eigenes Aussehen
+		--   (Skin, Height, Build, Body, Hair, HairColor, Brows, Beard - siehe Config.Appearance)
+		Character = {
+			Created = false, Id = "", Slot = 1, FirstName = "", LastName = "", Gender = "", BirthYear = 0,
+			Appearance = { Skin = 1, Height = 2, Build = 2 }, CreatedAt = 0,
+			LastPosition = {}, -- { X, Y, Z, T } - nur gueltige Positionen ausserhalb von Wohnungen/Haft/Lobby
+		},
+		-- Schema 6: Konto-Ebene fuer spaetere weitere Charakterplaetze (aktuell 1 Platz, keine Gratis-Plaetze).
+		--   Archived[slot] = vollstaendiger Datensatz eines inaktiven Charakters (wird beim Wechsel getauscht)
+		Account = { Slots = 1, Active = 1, Archived = {} },
 		Money = { Cash = Economy.StartCash, Bank = Economy.StartBank, History = {} },
 		Job = { Faction = "Civilian", Rank = 1, OnDuty = false },
 		Inventory = { Items = inv },
 		-- Schema 3: eigene Fahrzeuge { Id, Type, Plate, Color = {r,g,b}, Bought }
 		Vehicles = { Owned = {} },
 		Properties = { Owned = {} }, -- spaeter: Haeuser/Wohnungen
-		Stats = { PlayTime = 0, Joins = 0, TotalEarned = 0, TotalSpent = 0 },
+		Stats = { PlayTime = 0, Joins = 0, TotalEarned = 0, TotalSpent = 0, Achievements = {} },
 		-- Schema 2: Strafregister (jeder Spieler) und Fraktionsdaten
 		Record = {
 			Charges = {}, Citations = {}, Warnings = {}, Warrants = {},
@@ -80,7 +89,8 @@ local function defaults()
 		Work = { Job = "", XP = 0, Stats = {}, Earned = 0 },
 		-- Prompt 13: LOTT E-Scooter (letzte Fahrten, Gesamtkosten, Anzahl Fahrten)
 		Lott = { History = {}, Total = 0, Rides = 0 },
-		Meta = { FirstJoin = os.time(), LastJoin = 0, LastSave = 0, RecentTx = {}, Session = nil },
+		-- SaveSeq (Schema 6): steigt bei jedem Speichern; ein Server speichert nie, wenn im Speicher schon ein neuerer Stand liegt
+		Meta = { FirstJoin = os.time(), LastJoin = 0, LastSave = 0, RecentTx = {}, Session = nil, SaveSeq = 0 },
 	}
 end
 
@@ -102,11 +112,24 @@ local function reconcile(data, template)
 			data[k] = deepCopy(v)
 		elseif type(v) == "table" and type(data[k]) == "table" and k ~= "Items" and k ~= "Owned" and k ~= "History" and k ~= "RecentTx"
 			and k ~= "Charges" and k ~= "Citations" and k ~= "Warnings" and k ~= "Warrants" and k ~= "Contacts"
-			and k ~= "Loaded" and k ~= "Current" and k ~= "Outfits" and k ~= "Ledger" then
+			and k ~= "Loaded" and k ~= "Current" and k ~= "Outfits" and k ~= "Ledger" and k ~= "Archived" and k ~= "Achievements"
+			and k ~= "LastPosition" and k ~= "Appearance" then
 			reconcile(data[k], v)
 		end
 	end
 	return data
+end
+
+-- Eindeutige Charakter-ID: MS-<UserId>-<Platz>-<Zeit base36>
+function DataService.NewCharacterId(userId, slot, t)
+	local n = math.floor(t and t > 0 and t or os.time())
+	local digits, s = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", ""
+	repeat
+		local r = n % 36
+		s = digits:sub(r + 1, r + 1) .. s
+		n = n // 36
+	until n == 0
+	return string.format("MS-%d-%d-%s", userId, slot or 1, s)
 end
 
 local function migrate(data)
@@ -115,6 +138,11 @@ local function migrate(data)
 		local Factions = require(Shared.Config.Factions)
 		data.Job.Rank = Factions.Police.LegacyRankMap[data.Job.Rank] or 2
 	end
+	-- Schema 5 -> 6: bestehende Charaktere erhalten eine eindeutige Charakter-ID (Aussehen bleibt unveraendert: V1)
+	if (data.Version or 1) < 6 and data.Character and data.Character.Created and (data.Character.Id or "") == "" then
+		data.Character.Id = DataService.NewCharacterId(data._userId or 0, 1, data.Character.CreatedAt)
+	end
+	data._userId = nil
 	-- Schema 4 -> 5: bestehende Fahndung (bool) wird Stufe 1
 	if (data.Version or 1) < 5 and data.Record and data.Record.Wanted and (data.Record.WantedLevel or 0) == 0 then
 		data.Record.WantedLevel = 1
@@ -226,6 +254,9 @@ local function loadProfile(player)
 					locked = true
 					return nil -- nichts schreiben, anderer Server haelt das Profil
 				end
+				if old then
+					old._userId = player.UserId
+				end
 				local data = old and migrate(reconcile(old, defaults())) or defaults()
 				data.Meta.Session = { JobId = jobId, Time = os.time() }
 				data.Meta.LastJoin = os.time()
@@ -325,6 +356,19 @@ function DataService.Mutate(player, reason, fn)
 	return true, extra
 end
 
+-- Aenderung ohne Client-Sync/Changed-Ereignis (z.B. letzte Position alle 30 s) - wird mit dem naechsten Speichern geschrieben
+function DataService.MutateSilent(player, fn)
+	local p = profiles[player]
+	if not p then
+		return false
+	end
+	local ok = pcall(fn, p.Data)
+	if ok then
+		p.Dirty = true
+	end
+	return ok
+end
+
 local activeSaves = 0
 function DataService.Save(player, release)
 	local p = profiles[player]
@@ -346,6 +390,7 @@ function DataService.Save(player, release)
 	local snapshot = deepCopy(p.Data)
 	waitForBudget(Enum.DataStoreRequestType.UpdateAsync)
 	local lostLock = false
+	local newSeq
 	local ok = retry("Speichern " .. key, function()
 		return store:UpdateAsync(key, function(old)
 			local holder = old and old.Meta and old.Meta.Session and old.Meta.Session.JobId
@@ -353,6 +398,14 @@ function DataService.Save(player, release)
 				lostLock = true
 				return nil -- anderer Server hat das Profil uebernommen -> nicht ueberschreiben
 			end
+			-- Schema 6: nie einen neueren Stand (hoehere SaveSeq) mit einem aelteren ueberschreiben
+			local storedSeq = old and old.Meta and old.Meta.SaveSeq or 0
+			if storedSeq > (snapshot.Meta.SaveSeq or 0) then
+				lostLock = true
+				return nil
+			end
+			newSeq = storedSeq + 1
+			snapshot.Meta.SaveSeq = newSeq
 			snapshot.Meta.LastSave = os.time()
 			snapshot.Meta.Session = (not release) and { JobId = DataService._jobId, Time = os.time() } or nil
 			return snapshot
@@ -363,6 +416,7 @@ function DataService.Save(player, release)
 	if ok and not lostLock then
 		p.Dirty = false
 		p.Data.Meta.LastSave = snapshot.Meta.LastSave
+		p.Data.Meta.SaveSeq = newSeq or p.Data.Meta.SaveSeq
 	end
 	if lostLock then
 		warn("[DataService] Session-Lock verloren fuer " .. key .. " - Speichern verworfen")

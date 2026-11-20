@@ -13,6 +13,11 @@ local Shops = {}
 local rgb = Color3.fromRGB
 
 Shops.Catalogs = {
+	-- Prompt 16: Friseur - keine Artikel, eigene Ansicht im Shop-Menue (Kind "Barber")
+	Barber = {
+		Title = "Sunset Barbers", Subtitle = "Friseur - Frisur, Haarfarbe, Bart und Augenbrauen", Kind = "Barber", Icon = "✂", Color = rgb(90, 160, 220),
+		Items = {},
+	},
 	Mart = {
 		Title = "Tankstellen-Shop", Kind = "Retail", Icon = "⛽", Color = rgb(230, 150, 50),
 		Items = { { Id = "WaterBottle", Price = 3 }, { Id = "Snack", Price = 4 }, { Id = "Coffee", Price = 5 }, { Id = "Soda", Price = 3 }, { Id = "EnergyDrink", Price = 5 }, { Id = "Bandage", Price = 15 }, { Id = "Flashlight", Price = 25 } },
@@ -228,6 +233,10 @@ Shops.ByName = {
 	["URBAN THREADS"] = "Clothing",
 	["SNEAKER STATION"] = "Sneakers",
 	["MIAMI GOLD JEWELERS"] = "Jeweler",
+	-- Prompt 16: Friseur (Frisur, Haarfarbe, Bart, Augenbrauen - CharacterService.Barber)
+	["SUNSET BARBERS"] = "Barber",
+	["BARBER CO"] = "Barber",
+	["HAIR STUDIO"] = "Barber",
 	-- Prompt 10: Gastronomie und weitere Geschaefte an bestehenden Ladenmarkern
 	["LITTLE HAVANA DINER"] = "Diner",
 	["SAWGRASS DINER"] = "Diner",

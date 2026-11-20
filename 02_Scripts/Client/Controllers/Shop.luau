@@ -251,6 +251,54 @@ function S.Render()
 	local p = ctxRef.Profile
 	UI.new("TextLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(180, 18), Font = T.FontBlack, TextSize = 15, TextColor3 = T.Success, TextXAlignment = Enum.TextXAlignment.Right, Text = "Bar " .. F.money(p.Money.Cash), Parent = head })
 	UI.new("TextLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 18), Size = UDim2.fromOffset(180, 16), Font = T.FontBold, TextSize = 12, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, Text = "Konto " .. F.money(p.Money.Bank), Parent = head })
+	-- Prompt 16: Friseur (Frisur, Haarfarbe, Augenbrauen, Bart) - Server prueft Ort, Auswahl und Bezahlung
+	if shop.Kind == "Barber" then
+		local Ap = ctxRef.Config.Appearance
+		local cur = p.Character.Appearance or {}
+		state.Barber = state.Barber or {
+			Hair = cur.V == 2 and cur.Hair or Ap.Default.Hair, HairColor = cur.V == 2 and cur.HairColor or Ap.Default.HairColor,
+			Brows = cur.V == 2 and cur.Brows or Ap.Default.Brows, Beard = cur.V == 2 and cur.Beard or Ap.Default.Beard,
+		}
+		local sel = state.Barber
+		local list = UI.scroll(content, { Position = UDim2.fromOffset(0, 62), Size = UDim2.new(1, 0, 1, -110) })
+		UI.list(list, 8)
+		if cur.V ~= 2 then
+			UI.label(list, "Hinweis: Dein Charakter nutzt noch den Roblox-Avatar. Mit dem ersten Friseurbesuch wechselst du auf das MIAMI-STATE-Aussehen (Hautton, Groesse und Statur bleiben, Kleidung aus deiner Garderobe).", 12, { TextColor3 = T.Warning, AutomaticSize = Enum.AutomaticSize.Y })
+		end
+		local function group(title, items, key, isColor)
+			UI.label(list, title:upper(), 11, { TextColor3 = T.Muted, Font = T.FontBold })
+			local grid = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = list })
+			UI.new("UIGridLayout", { CellSize = isColor and UDim2.fromOffset(34, 34) or UDim2.new(0.25, -6, 0, 32), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+			for i, it in ipairs(items) do
+				local val = isColor and i or it.Id
+				local on = sel[key] == val
+				local b = UI.new("TextButton", { AutoButtonColor = true, LayoutOrder = i, Text = isColor and "" or it.Name, Font = T.FontBold, TextSize = 11, TextWrapped = true,
+					BackgroundColor3 = isColor and it.Color or (on and accent or T.Panel2), TextColor3 = on and T.Bg or T.Text, Parent = grid })
+				UI.corner(b, isColor and 17 or 8)
+				if isColor then
+					UI.stroke(b, Color3.new(1, 1, 1), 3, on and 0 or 1)
+				end
+				b.MouseButton1Click:Connect(function()
+					sel[key] = val
+					S.Render()
+				end)
+			end
+		end
+		group("Frisur", Ap.HairStyles, "Hair")
+		group("Haarfarbe", Ap.HairColors, "HairColor", true)
+		group("Augenbrauen", Ap.Brows, "Brows")
+		group("Bart", Ap.Beards, "Beard")
+		local row = UI.new("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 40), Parent = content })
+		UI.list(row, 8, true)
+		for i, m in ipairs({ { "Cash", "BAR" }, { "Bank", "KARTE" } }) do
+			local b = (i == 1) and colorButton(row, string.format("%s  %s", m[2], F.money(Ap.BarberPrice)), accent, { Size = UDim2.new(0.5, -4, 1, 0), TextSize = 14 })
+				or UI.button(row, string.format("%s  %s", m[2], F.money(Ap.BarberPrice)), "secondary", { Size = UDim2.new(0.5, -4, 1, 0), TextSize = 14 })
+			b.MouseButton1Click:Connect(function()
+				ctxRef.Request("Barber.Apply", { Hair = sel.Hair, HairColor = sel.HairColor, Brows = sel.Brows, Beard = sel.Beard, Method = m[1] })
+			end)
+		end
+		return
+	end
 	-- Reiter
 	local tabs = UI.new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 62), Size = UDim2.new(1, 0, 0, 30), Parent = content })
 	UI.list(tabs, 6, true)
