@@ -28,9 +28,9 @@ Admin.Locations = {
 	{ Name = "Hehler", X = -925, Z = 731 },
 	{ Name = "Rathaus / Jobcenter", X = 379, Z = -32 },
 	{ Name = "Autohaus", X = -780, Z = 520 },
-	{ Name = "Hafen", X = -300, Z = 700 },
+	{ Name = "Hafen", X = -470, Z = 885 },
 	{ Name = "Ocean Drive", X = 810, Z = -200 },
-	{ Name = "Strand (Beach Club)", X = 900, Z = -300 },
+	{ Name = "South Beach", X = 1700, Z = 30 },
 	{ Name = "Wohnviertel", X = -930, Z = -270 },
 	{ Name = "Gefaengnis", X = -410, Z = -950 },
 }

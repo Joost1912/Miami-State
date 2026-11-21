@@ -1,10 +1,13 @@
 -- Kartendaten fuer Leitstellen-/MDT-Karte und Standortbestimmung (deckungsgleich mit den Bauschritten).
 local MapData = {}
 
-MapData.Bounds = { X0 = -1260, X1 = 1240, Z0 = -1840, Z1 = 1020 } -- neue Stadt (Schritt 61-64)
+MapData.Bounds = { X0 = -1260, X1 = 2240, Z0 = -1840, Z1 = 1120 } -- neue Stadt mit Hafen und South Beach (Schritt 61-69)
 -- Landflaechen der Karte: Hauptinsel, Gefaengnisinsel, Bruecke
 MapData.LandRects = {
-	{ X0 = -1130, X1 = 1100, Z0 = -895, Z1 = 895 },
+	{ X0 = -1080, X1 = 930, Z0 = -870, Z1 = 870 },
+	{ X0 = -1065, X1 = 330, Z0 = 870, Z1 = 1000 }, -- Hafenkai
+	{ X0 = 930, X1 = 1409, Z0 = -20, Z1 = 20 }, -- Bruecke
+	{ X0 = 1409, X1 = 2110, Z0 = -391, Z1 = 391 }, -- South Beach
 	{ X0 = -574, X1 = -26, Z0 = -1793, Z1 = -999 },
 	{ X0 = -427, X1 = -393, Z0 = -1002, Z1 = -862 },
 }
@@ -12,8 +15,9 @@ MapData.LandRects = {
 -- Reihenfolge = Prioritaet bei Ueberschneidung
 MapData.Districts = {
 	{ Name = "State Prison", X0 = -574, X1 = -26, Z0 = -1793, Z1 = -900, Color = Color3.fromRGB(170, 130, 90) },
-	{ Name = "Port Meridian", X0 = -1130, X1 = 780, Z0 = 560, Z1 = 895, Color = Color3.fromRGB(200, 140, 60) },
-	{ Name = "Ocean Drive", X0 = 460, X1 = 1100, Z0 = -895, Z1 = 280, Color = Color3.fromRGB(255, 90, 180) },
+	{ Name = "South Beach", X0 = 990, X1 = 2240, Z0 = -500, Z1 = 500, Color = Color3.fromRGB(255, 150, 120) },
+	{ Name = "Port Meridian", X0 = -1130, X1 = 780, Z0 = 560, Z1 = 1120, Color = Color3.fromRGB(200, 140, 60) },
+	{ Name = "Ocean Drive", X0 = 460, X1 = 990, Z0 = -895, Z1 = 280, Color = Color3.fromRGB(255, 90, 180) },
 	{ Name = "Downtown", X0 = -200, X1 = 460, Z0 = -895, Z1 = 280, Color = Color3.fromRGB(70, 140, 230) },
 	{ Name = "Business District", X0 = -480, X1 = 1100, Z0 = -895, Z1 = 560, Color = Color3.fromRGB(110, 130, 200) },
 	{ Name = "Coconut Grove", X0 = -1130, X1 = -480, Z0 = -895, Z1 = 560, Color = Color3.fromRGB(90, 170, 110) },
@@ -25,14 +29,14 @@ MapData.Roads = {
 	{ -200, -840, -200, 840, "Street" }, { 140, -840, 140, 840, "Boulevard" }, { 460, -840, 460, 840, "Street" },
 	{ 780, -840, 780, 840, "Boulevard" }, { -1080, -840, 780, -840, "Street" }, { -1080, -560, 780, -560, "Street" },
 	{ -1080, -280, 780, -280, "Street" }, { -1080, 0, 780, 0, "Boulevard" }, { -1080, 280, 780, 280, "Street" },
-	{ -1080, 560, 780, 560, "Street" }, { -1080, 840, 780, 840, "Street" }, { -410, -1000, -410, -840, "Bridge" },
+	{ -1080, 560, 780, 560, "Street" }, { -1080, 840, 780, 840, "Street" }, { -410, -1000, -410, -840, "Bridge" }, { 780, 0, 1440, 0, "Bridge" },
 }
 
 -- Wichtige Orte (Markierungen auf der Karte)
 MapData.Landmarks = {
 	{ Name = "Police HQ", X = -34, Z = -120 }, { Name = "Fire Station", X = -35, Z = 460 },
 	{ Name = "Miami General", X = -34, Z = -430 }, { Name = "Jobcenter", X = 379, Z = -32 },
-	{ Name = "Sawgrass Motors", X = -780, Z = 410 }, { Name = "Port Meridian", X = -300, Z = 700 },
+	{ Name = "Sawgrass Motors", X = -780, Z = 410 }, { Name = "Port Meridian", X = -470, Z = 930 }, { Name = "South Beach", X = 1700, Z = 0 },
 }
 
 -- Kartenmarker-Kategorien (Stadtkarte + Minimap). Die Orte selbst erzeugt 22_MapExport in MapGeo.POI.
