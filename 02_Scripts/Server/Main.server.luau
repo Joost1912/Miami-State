@@ -639,9 +639,9 @@ local LOGIN_OK = {
 	["Profile.Get"] = true, ["Character.Create"] = true, ["Character.Preview"] = true, ["Character.Info"] = true, ["Character.Enter"] = true,
 	["Phone.SaveSettings"] = true, ["Crime.State"] = true, ["Job.Info"] = true, ["Players.List"] = true,
 }
-local DETAINED_OK = { ["Profile.Get"] = true, ["Players.List"] = true, ["Job.Info"] = true }
+local DETAINED_OK = { ["Profile.Get"] = true, ["Players.List"] = true, ["Job.Info"] = true, ["Admin.Do"] = true } -- Admin.Do: Berechtigung prueft AdminService (UserId)
 -- Bewusstlose Spieler: nur Hilfe rufen, Krankenhaus, lesen
-local UNCONSCIOUS_OK = { ["Profile.Get"] = true, ["Medical.CallHelp"] = true, ["Medical.Respawn"] = true, ["Phone.Server"] = true, ["Job.Info"] = true }
+local UNCONSCIOUS_OK = { ["Profile.Get"] = true, ["Medical.CallHelp"] = true, ["Medical.Respawn"] = true, ["Phone.Server"] = true, ["Job.Info"] = true, ["Admin.Do"] = true }
 Request.OnServerInvoke = function(player, action, payload)
 	if typeof(action) ~= "string" or not A[action] then
 		return { ok = false, msg = "Unbekannte Aktion" }
@@ -659,7 +659,8 @@ Request.OnServerInvoke = function(player, action, payload)
 	if not LOGIN_OK[action] and not S.LoginService.IsEntered(player) then
 		return { ok = false, msg = "Bitte zuerst das Spiel betreten" }
 	end
-	if player:GetAttribute("Injury") == "Unconscious" and not UNCONSCIOUS_OK[action] then
+	-- Login-Aktionen (Lobby, Spiel betreten) immer erlauben: sonst haengt, wer bewusstlos das Spiel verlassen hat, in der Lobby fest
+	if player:GetAttribute("Injury") == "Unconscious" and not UNCONSCIOUS_OK[action] and not LOGIN_OK[action] then
 		return { ok = false, msg = "Nicht moeglich - du bist bewusstlos" }
 	end
 	-- Gefesselte / inhaftierte Spieler: nur lesende Aktionen und Notruf (nicht in Haft)
