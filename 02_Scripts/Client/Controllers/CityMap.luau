@@ -68,10 +68,13 @@ function M.Build(container, s, opts)
 	container.BackgroundColor3 = COL.Water
 	container.BackgroundTransparency = opts.clean and 1 or 0
 	-- Festland (alles westlich der Bucht) und Inseln als Landflaeche, Palmetto Bay bleibt Wasser
-	local land = rect(container, (B.X0 + 1000) / 2, (B.Z0 + B.Z1) / 2, 1000 - B.X0, B.Z1 - B.Z0, 0, COL.Land, s, 1)
-	land.Name = "Mainland"
-	if opts.clean then
-		land.BackgroundColor3, land.BackgroundTransparency = Color3.fromRGB(34, 38, 46), 0.45
+	-- Update 3: Festland aus MapData.LandRects (nach dem Kuestenschnitt), sonst ein Rechteck bis zur Bucht
+	for _, L in ipairs(D.LandRects or { { X0 = B.X0, X1 = 1000, Z0 = B.Z0, Z1 = B.Z1 } }) do
+		local land = rect(container, (L.X0 + L.X1) / 2, (L.Z0 + L.Z1) / 2, L.X1 - L.X0, L.Z1 - L.Z0, 0, COL.Land, s, 1)
+		land.Name = "Mainland"
+		if opts.clean then
+			land.BackgroundColor3, land.BackgroundTransparency = Color3.fromRGB(34, 38, 46), 0.45
+		end
 	end
 	for _, d in ipairs(D.Districts) do
 		if d.Name ~= "Palmetto Bay" and d.X0 >= 1000 then

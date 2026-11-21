@@ -97,6 +97,38 @@ do
 		for _, b in ipairs(extra.Buildings3 or {}) do
 			table.insert(geo.Buildings, b)
 		end
+		-- Update 3: Kuestenschnitt (Schritt 39) - Kartenteile im Wasser entfernen, Navigation nicht hindurch
+		if extra.Clip then
+			local function clipped(x, z)
+				for _, c in ipairs(extra.Clip) do
+					if x < c.X1 and (c.Z1 == nil or z < c.Z1) then
+						return true
+					end
+				end
+				return false
+			end
+			for _, key in ipairs({ "Roads", "Buildings", "Lots", "Green" }) do
+				local t = geo[key] or {}
+				for i = #t, 1, -1 do
+					if clipped(t[i][1], t[i][2]) then
+						table.remove(t, i)
+					end
+				end
+			end
+			for i = #geo.POI, 1, -1 do
+				if clipped(geo.POI[i][3], geo.POI[i][4]) then
+					table.remove(geo.POI, i)
+				end
+			end
+			if geo.Nodes and geo.Edges then
+				for i = #geo.Edges, 1, -1 do
+					local a, b = geo.Nodes[geo.Edges[i][1]], geo.Nodes[geo.Edges[i][2]]
+					if (a and clipped(a[1], a[2])) or (b and clipped(b[1], b[2])) then
+						table.remove(geo.Edges, i)
+					end
+				end
+			end
+		end
 		-- Update 3: ausgeduennte Haeuser nicht mehr zeichnen
 		if extra.RemoveBuildings then
 			for i = #geo.Buildings, 1, -1 do

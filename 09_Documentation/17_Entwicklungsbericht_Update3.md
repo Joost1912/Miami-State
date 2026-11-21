@@ -71,3 +71,18 @@ Stand 21.11.2026 · Studio-Version 108 gespeichert (nicht veröffentlicht) · Si
 2. **Optik prüfen:** Sawgrass (ca. -2700 / -1650), Stationen (z. B. Downtown -179 / -263), Nebel nachts über das Admin-Menü → Tests.
 3. **Zurückholen:** Entfernte Häuser liegen in `ServerStorage.Backup_Update3` mit Attribut `OrigPath`. Die getönten Gläser haben `OrigTransparency`/`OrigColor`-Attribute, alte Werte sind also wiederherstellbar.
 4. **Nichts veröffentlicht.** Veröffentlichen erst nach deiner Freigabe.
+
+## 6. Nachtrag: Map verkleinert (Schritt 39, Studio-Version 110)
+
+- **West:** Alles westlich der Cypress Ave (X < −3640) ist jetzt Meer mit Sandstrand. Dazu gehören die Glades Rd, die westlichsten Straßenabschnitte, Häuser, Parkflächen und Deko.
+- **Nord:** Westlich des Highways (X < −720) ist alles nördlich der Mango Ln (Z < −2085) Meer. Dazu gehören die Seagrape Ln, die obersten Hausreihen und das leere Gelände von Coconut Heights. Der Highway führt dort wie ein Damm übers Wasser.
+- **Ergebnis:** Das Festland ist im Westen 560 Studs schmaler, und Sawgrass/Coconut Heights sind im Norden ~500 Studs kürzer.
+- **Sicherung:** 1.061 Objekte liegen in `ServerStorage.Backup_MapCompact` (mit `OrigPath`); gelöscht wurde nichts. Das Gelände (Terrain) ist darin nicht gesichert – die Version vor dem Schnitt ist Studio-Version 108.
+- **Neue Küste:** Sandstrand mit flacher Böschung, Ufermauer mit Geländer, damit Fahrzeuge nicht ins Wasser fahren, und 158 Palmen.
+- **Erhalten:** Alle Jobs (Werkstatt, Baufirma), Autohäuser, Garagen, Läden, LOTT-Stationen, Automaten, Spawns und Interaktionen. Vor dem Schnitt wurde geprüft, dass im Schnittbereich keine Interaktionen liegen.
+- **Kartendaten:**
+  - `MapData.Bounds` und die Bezirke sind angepasst; Festlandflächen kommen aus `MapData.LandRects`.
+  - Mit `MapExtra.Clip` blenden Karte und Minimap Straßen, Gebäude und Orte im Wasser aus.
+  - Die Navigation führt nicht mehr durch das Wasser.
+- **Sicherer Spawn:** Liegt die gespeicherte Position eines Spielers jetzt im Wasser, landet er am sicheren Startpunkt (bestehende Prüfung in `LoginService.SafeSpawnAt`).
+- **Getestet:** Strand und Wasser per Raycast und Bildschirmaufnahme, Spieleinstieg und Kartenansicht ohne Fehler. **Nicht getestet:** eine Fahrt mit dem Auto entlang der neuen Ufermauer.

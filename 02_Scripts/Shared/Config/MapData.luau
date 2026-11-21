@@ -1,16 +1,21 @@
 -- Kartendaten fuer Leitstellen-/MDT-Karte und Standortbestimmung (deckungsgleich mit den Bauschritten).
 local MapData = {}
 
-MapData.Bounds = { X0 = -4400, X1 = 3000, Z0 = -3000, Z1 = 2800 }
+MapData.Bounds = { X0 = -3800, X1 = 3000, Z0 = -3000, Z1 = 2800 } -- Update 3: Westrand nach Kuestenschnitt (Schritt 39)
+-- Update 3: Festlandflaechen nach dem Kuestenschnitt (Karte zeichnet nur diese als Land)
+MapData.LandRects = {
+	{ X0 = -3640, X1 = -720, Z0 = -2085, Z1 = 2800 },
+	{ X0 = -720, X1 = 1000, Z0 = -3000, Z1 = 2800 },
+}
 
 -- Reihenfolge = Prioritaet bei Ueberschneidung
 MapData.Districts = {
-	{ Name = "Coconut Heights", X0 = -1900, X1 = -700, Z0 = -2600, Z1 = -1000, Color = Color3.fromRGB(90, 170, 110) },
+	{ Name = "Coconut Heights", X0 = -1900, X1 = -700, Z0 = -2085, Z1 = -1000, Color = Color3.fromRGB(90, 170, 110) },
 	{ Name = "Starlight District", X0 = -320, X1 = 1000, Z0 = -2200, Z1 = -1400, Color = Color3.fromRGB(200, 90, 200) },
 	{ Name = "Midtown", X0 = -320, X1 = 1000, Z0 = -1400, Z1 = -1000, Color = Color3.fromRGB(110, 130, 200) },
 	{ Name = "Bayfront Downtown", X0 = -320, X1 = 1000, Z0 = -1000, Z1 = 1000, Color = Color3.fromRGB(70, 140, 230) },
 	{ Name = "Port Meridian", X0 = -320, X1 = 1000, Z0 = 1000, Z1 = 2600, Color = Color3.fromRGB(200, 140, 60) },
-	{ Name = "Sawgrass Park", X0 = -4300, X1 = -700, Z0 = -2600, Z1 = 2300, Color = Color3.fromRGB(120, 180, 90) },
+	{ Name = "Sawgrass Park", X0 = -3640, X1 = -700, Z0 = -2085, Z1 = 2300, Color = Color3.fromRGB(120, 180, 90) },
 	{ Name = "Palmetto Bay", X0 = 1000, X1 = 1800, Z0 = -2800, Z1 = 2800, Color = Color3.fromRGB(30, 90, 120) },
 	{ Name = "Coral Key", X0 = 1800, X1 = 2800, Z0 = -2800, Z1 = 2800, Color = Color3.fromRGB(240, 200, 120) },
 }
