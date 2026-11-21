@@ -181,6 +181,7 @@ end
 
 -- Update 4: keine Charakterauswahl mehr - direkter Einstieg mit GTA-artiger Kamerafahrt -------------------------------
 local SPAWN_FLIGHT = 7.5 -- Sekunden Kamerafahrt
+local SPAWN_FLIGHT_ENABLED = false -- vorerst deaktiviert (Wunsch); true = Kamerafahrt beim Einstieg wieder an
 local blackGui
 
 local function black(on, fadeTime)
@@ -215,7 +216,7 @@ function L.AutoEnter()
 		local res = ctx.Request("Character.Enter", {}, attempt < 20)
 		if res.ok then
 			if res.msg then
-				task.delay(SPAWN_FLIGHT + 0.3, function()
+				task.delay(SPAWN_FLIGHT_ENABLED and SPAWN_FLIGHT + 0.3 or 1.2, function()
 					ctx.UI.toast(res.msg, "success")
 				end)
 			end
@@ -309,7 +310,23 @@ function L.OnEntered()
 	stopLobbyCamera()
 	hideOthers()
 	controls(false)
-	spawnFlight()
+	if SPAWN_FLIGHT_ENABLED then
+		spawnFlight()
+	else
+		-- ohne Kamerafahrt: normale Spielerkamera, kurz warten bis die Figur am Spawnpunkt steht
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		local t0 = os.clock()
+		while root and root.Position.Y > 900 and os.clock() - t0 < 6 do
+			task.wait(0.05)
+		end
+		local cam = Workspace.CurrentCamera
+		cam.CameraType = Enum.CameraType.Custom
+		cam.FieldOfView = 70
+		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if hum then
+			cam.CameraSubject = hum
+		end
+	end
 	for gui in pairs(hidden) do
 		if gui.Parent then
 			gui.Enabled = true
@@ -318,7 +335,7 @@ function L.OnEntered()
 	hidden = {}
 	ctx.Entered = true
 	controls(true)
-	black(false, 0.3)
+	black(false, SPAWN_FLIGHT_ENABLED and 0.3 or 0.8)
 	entering = false
 end
 
