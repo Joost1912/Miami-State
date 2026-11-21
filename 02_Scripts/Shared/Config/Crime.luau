@@ -87,8 +87,8 @@ Crime.Vending = {
 	CallCategory = "VendingRobbery", CallName = "Automat aufgebrochen",
 	-- Sortiment: Artikel aus Config.Items (Use "Vend"), Preis beim Kauf
 	Products = {
-		{ Id = "Cookie", Price = 3 }, { Id = "CandyBar", Price = 2 }, { Id = "Chips", Price = 3 }, { Id = "Pretzel", Price = 3 },
-		{ Id = "RushEnergy", Price = 4 }, { Id = "Soda", Price = 2 }, { Id = "WaterBottle", Price = 2 }, { Id = "IcedCoffee", Price = 4 },
+		-- Update 4: nur noch Cookies und Rush Energy (alle anderen Lebensmittel entfernt)
+		{ Id = "Cookie", Price = 3 }, { Id = "RushEnergy", Price = 4 },
 	},
 }
 

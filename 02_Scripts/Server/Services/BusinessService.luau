@@ -326,7 +326,10 @@ end
 function B.List(player)
 	local list = {}
 	for _, def in ipairs(Cfg.Businesses) do
-		table.insert(list, summary(def.Id, player))
+		-- Update 4: geschlossene Gastronomie nur noch fuer bisherige Inhaber sichtbar
+		if not def.Closed or (cache[def.Id] and cache[def.Id].Owner == player.UserId) then
+			table.insert(list, summary(def.Id, player))
+		end
 	end
 	local emp, rec = employerOf(player.UserId)
 	return true, nil, { Businesses = list, Employer = emp, EmployerName = emp and Cfg.BusinessById[emp].Name, Position = emp and rec.Employees[tostring(player.UserId)].Position, OnDuty = player:GetAttribute("BizDuty"), MinLevel = Cfg.BusinessMinLevel, Positions = Cfg.Positions, Rights = Cfg.PositionRights }
@@ -336,6 +339,9 @@ function B.Buy(player, id, txId)
 	local def = Cfg.BusinessById[id]
 	if not def then
 		return false, "Unbekanntes Unternehmen"
+	end
+	if def.Closed then
+		return false, "Dieses Unternehmen gibt es nicht mehr (Gastronomie geschlossen)"
 	end
 	if not nearOffice(player, id, 30) then
 		return false, "Kauf nur vor Ort (Buero / Eingang) - Standort auf der Karte markieren"

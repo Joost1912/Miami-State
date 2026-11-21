@@ -66,7 +66,7 @@ return function(Kit)
 	-- Client
 	local main = install(SPS, "MainClient", "LocalScript", "Client/MainClient.client.luau")
 	local ctrl = folder(main, "Controllers")
-	for _, m in ipairs({ "Hud", "CharacterCreator", "Profile", "Bank", "Inventory", "Jobs", "Shop", "Interact", "Police", "Radio", "MDT", "Emergency", "Overlays", "Rescue", "Phone", "CityMap", "Minimap", "Medical", "FireTools", "WeaponHud", "Crime", "Vehicles", "Property", "Activity", "Work", "PhoneComms", "Traffic", "Lott", "Street", "ItemWheel", "Admin" }) do -- Prompt 08-12 ergaenzt
+	for _, m in ipairs({ "Hud", "CharacterCreator", "Profile", "Bank", "Inventory", "Jobs", "Shop", "Interact", "Police", "Radio", "MDT", "Emergency", "Overlays", "Rescue", "Phone", "CityMap", "Minimap", "Medical", "FireTools", "WeaponHud", "Crime", "Vehicles", "Property", "Activity", "Work", "PhoneComms", "Traffic", "Lott", "Street", "Admin" }) do -- Prompt 08-12 ergaenzt
 		install(ctrl, m, "ModuleScript", "Client/Controllers/" .. m .. ".luau")
 		n += 1
 	end

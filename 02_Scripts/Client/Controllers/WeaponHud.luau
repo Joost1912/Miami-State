@@ -30,8 +30,15 @@ function W.Start(ctx)
 		if not box.Visible then
 			return
 		end
-		local loaded = player:GetAttribute("WeaponLoaded") or 0
 		name.Text = def.Name
+		-- Update 4: Nahkampf-/Werkzeugwaffen (Baseballschlaeger, Schlagstock, Taser) haben keine Munition
+		if not def.Weapon.Ammo then
+			ammo.Text = "NAHKAMPF"
+			ammo.TextColor3 = T.Accent
+			reserve.Text = "Taste F: zuschlagen"
+			return
+		end
+		local loaded = player:GetAttribute("WeaponLoaded") or 0
 		ammo.Text = string.format("%d / %d", loaded, def.Weapon.Mag)
 		ammo.TextColor3 = loaded == 0 and T.Danger or T.Accent
 		local inv = ctx.Profile and ctx.Profile.Inventory.Items[def.Weapon.Ammo] or 0

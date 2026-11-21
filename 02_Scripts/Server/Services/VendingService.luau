@@ -119,13 +119,11 @@ end
 
 local function stock(m)
 	local n = rng:NextInteger(CFG.MinProducts, CFG.MaxProducts)
-	local pool = table.clone(CFG.Products)
 	local chosen = {}
-	for _ = 1, n do
-		if #pool == 0 then
-			break
-		end
-		table.insert(chosen, table.remove(pool, rng:NextInteger(1, #pool)).Id)
+	for i = 1, n do
+		-- Update 4: nur Cookie und Rush Energy - beide sicher dabei, Rest zufaellig
+		local p = (i <= #CFG.Products) and CFG.Products[i] or CFG.Products[rng:NextInteger(1, #CFG.Products)]
+		table.insert(chosen, p.Id)
 	end
 	for i, s in ipairs(slots(m)) do
 		fillSlot(s, chosen[i])
@@ -315,7 +313,7 @@ function VendingService.Positions()
 	local list = {}
 	for _, m in ipairs(machines()) do
 		local p = m:GetPivot().Position
-		table.insert(list, { Kind = "Vending", Id = m:GetFullName(), X = p.X, Z = p.Z, Name = m:GetAttribute("Working") and "Essensautomat" or "Automat (ausser Betrieb)" })
+		table.insert(list, { Kind = "Vending", Id = m:GetFullName(), X = p.X, Z = p.Z, Name = m:GetAttribute("Working") and "Snackautomat" or "Automat (ausser Betrieb)" })
 	end
 	return list
 end
@@ -332,7 +330,9 @@ local function registerUse()
 		end
 		if def.Stamina then
 			S.Push(player, "Stamina", { Refill = def.Stamina })
-			return true, def.Name .. ": Ausdauer aufgefuellt"
+			if not def.HealPct then
+				return true, def.Name .. ": Ausdauer aufgefuellt"
+			end
 		end
 		local heal = math.floor(h.MaxHealth * (def.HealPct or 0.1) + 0.5)
 		if S.MedicalService and S.MedicalService.Heal then
@@ -340,7 +340,7 @@ local function registerUse()
 		else
 			h.Health = math.min(h.MaxHealth, h.Health + heal)
 		end
-		return true, string.format("%s gegessen (+%d HP)", def.Name, heal)
+		return true, string.format("%s gegessen (+%d HP%s)", def.Name, heal, def.Stamina and string.format(", +%d %% Ausdauer", def.Stamina * 100) or "")
 	end)
 end
 

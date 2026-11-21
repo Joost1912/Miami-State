@@ -94,10 +94,10 @@ Items.Defs = {
 	PoliceTaser = { Name = "Distanz-Elektroimpulsgeraet", Category = "Weapons", Stack = 1, Police = true, Weapon = { Class = "Taser", Mag = 0 }, Desc = "Dienstausruestung (Spielgegenstand)." },
 	PoliceBaton = { Name = "Schlagstock", Category = "Weapons", Stack = 1, Police = true, Weapon = { Class = "Melee", Mag = 0 }, Desc = "Dienstausruestung, Teleskopschlagstock." },
 	-- Prompt 15: Essensautomaten (Use "Vend": HealPct = Anteil der max. Lebenspunkte, Stamina = Ausdauer voll)
-	Cookie = { Name = "Cookie", Category = "Food", Stack = 10, Use = "Vend", HealPct = 0.25, Desc = "Schoko-Cookie. Gibt 25 % Lebenspunkte zurueck." },
+	Cookie = { Name = "Cookie", Category = "Food", Stack = 10, Use = "Vend", Stamina = 0.5, HealPct = 0.1, Desc = "Schoko-Cookie. Fuellt die Haelfte der Ausdauer auf und gibt 10 % Lebenspunkte zurueck." },
 	CandyBar = { Name = "Schokoriegel", Category = "Food", Stack = 10, Use = "Vend", HealPct = 0.15, Desc = "Gibt 15 % Lebenspunkte zurueck." },
 	Pretzel = { Name = "Brezel-Snack", Category = "Food", Stack = 10, Use = "Vend", HealPct = 0.15, Desc = "Salzig. Gibt 15 % Lebenspunkte zurueck." },
-	RushEnergy = { Name = "Rush Energy", Category = "Food", Stack = 6, Use = "Vend", Stamina = 1, Desc = "Energy-Drink aus dem Automaten. Fuellt die Ausdauer komplett auf." },
+	RushEnergy = { Name = "Rush Energy", Category = "Food", Stack = 6, Use = "Vend", Stamina = 1, Desc = "Energy-Drink (Laden, Tankstelle, Automat). Fuellt die Ausdauer komplett auf." },
 	-- Juwelier
 	Watch = { Name = "Armbanduhr", Category = "Valuables", Stack = 3, Desc = "Edelstahl-Chronograph." },
 	GoldRing = { Name = "Goldring", Category = "Valuables", Stack = 5, Desc = "14 Karat." },

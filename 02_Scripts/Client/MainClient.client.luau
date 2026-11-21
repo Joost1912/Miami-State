@@ -97,6 +97,19 @@ do
 		for _, b in ipairs(extra.Buildings3 or {}) do
 			table.insert(geo.Buildings, b)
 		end
+		-- Update 4: keine Gastronomie mehr auf der Karte
+		do
+			local food = {}
+			for _, n in ipairs(ctx.Config.Shops.RemovedFood or {}) do
+				food[n] = true
+			end
+			for i = #geo.POI, 1, -1 do
+				local p = geo.POI[i]
+				if p[1] == "Restaurant" or food[p[2]] then
+					table.remove(geo.POI, i)
+				end
+			end
+		end
 		-- Update 3: Kuestenschnitt (Schritt 39) - Kartenteile im Wasser entfernen, Navigation nicht hindurch
 		if extra.Clip then
 			local function clipped(x, z)
@@ -295,9 +308,15 @@ Push.OnClientEvent:Connect(function(kind, data)
 	end
 end)
 
+-- Update 4: TAB gehoert dem Inventar - Roblox-Spielerliste ausblenden
+pcall(function()
+	game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+end)
+
 -- Tastenkuerzel
 local KEYS = {
 	[Enum.KeyCode.I] = "Inventory",
+	[Enum.KeyCode.Tab] = "Inventory", -- Update 4: TAB oeffnet/schliesst das Inventar (Roblox-Spielerliste ist aus)
 	[Enum.KeyCode.P] = "Profile",
 	[Enum.KeyCode.J] = "Jobs",
 	[Enum.KeyCode.K] = "Duty", -- Dashboard der eigenen Einsatzfraktion
@@ -341,7 +360,6 @@ task.spawn(controllers.FireTools.Start, ctx)
 controllers.WeaponHud.Start(ctx)
 task.spawn(controllers.Crime.Start, ctx)
 controllers.Street.Start(ctx) -- Prompt 15: Taste F (Schlag), Sprint/Ausdauer, Automat, Waffenschrank
-controllers.ItemWheel.Start(ctx) -- Update 3: Item-Wheel (TAB)
 controllers.Admin.Start(ctx) -- Update 3: Admin-Menue (F6), nur nach Freigabe durch den Server
 controllers.Activity.Start(ctx)
 controllers.Work.Start(ctx)

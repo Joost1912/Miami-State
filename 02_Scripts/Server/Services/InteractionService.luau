@@ -101,6 +101,10 @@ local function setupTagged(inst)
 	end
 	setupDone[inst] = true
 	local kind = inst:GetAttribute("InteractType")
+	-- Update 4: Laeden ohne Katalog (z. B. entfernte Gastronomie) bekommen keinen Prompt mehr
+	if kind == "Shop" and not Shops.Catalogs[inst:GetAttribute("ShopId") or ""] then
+		return
+	end
 	if kind then
 		setupPrompt(inst, kind, inst:GetAttribute("InteractText"), inst:GetAttribute("ObjectText"), inst:GetAttribute("Range"))
 	end

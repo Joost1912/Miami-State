@@ -14,7 +14,7 @@ local Economy = require(Shared.Config.Economy)
 local Items = require(Shared.Config.Items)
 
 local DataService = {}
-DataService.SCHEMA_VERSION = 7
+DataService.SCHEMA_VERSION = 8
 DataService.STORE_NAME = "MiamiState_Players_v1"
 
 local LOCK_TIMEOUT = 600 -- Sekunden: verwaiste Locks (Server-Absturz) verfallen
@@ -162,6 +162,16 @@ local function migrate(data)
 		local lvl = math.clamp(data.Record.WantedLevel, 0, Crime.MaxWantedLevel)
 		data.Record.WantedLevel = lvl
 		data.Record.WantedRemaining = Crime.WantedLevels[lvl].Duration
+	end
+	-- Schema 8 (Update 4): Lebensmittel ausser Cookie und Rush Energy gibt es nicht mehr
+	if (data.Version or 1) < 8 and data.Inventory and data.Inventory.Items then
+		local ItemsCfg = require(Shared.Config.Items)
+		for id in pairs(data.Inventory.Items) do
+			local def = ItemsCfg.Defs[id]
+			if def and def.Category == "Food" and id ~= "Cookie" and id ~= "RushEnergy" then
+				data.Inventory.Items[id] = nil
+			end
+		end
 	end
 	data.Version = DataService.SCHEMA_VERSION
 	return data

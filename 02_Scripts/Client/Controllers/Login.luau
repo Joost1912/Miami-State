@@ -1,7 +1,8 @@
 -- Login (Prompt 16): Spieleinstieg auf dem Client.
 -- * Bis "Spiel betreten": HUD/Smartphone/Minimap ausgeblendet, Tastenkuerzel + Steuerung gesperrt (Server sperrt zusaetzlich).
 -- * Lobby-Kamera: eigene Kabine (Attribut LobbyPod), Figur rechts im Bild, per Ziehen drehbar, Ganzkoerper/Gesicht.
--- * Nach dem Loading Screen: Charaktererstellung (neu) bzw. Charakterauswahl (vorhanden) -> SPIEL BETRETEN.
+-- * Nach dem Loading Screen: Charaktererstellung (nur neue Spieler), danach direkter Einstieg ohne Auswahlmenue
+--   (Update 4) mit Kamerafahrt von hoch ueber der Stadt bis zum Spawnpunkt.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -178,90 +179,126 @@ local function fmtHours(s)
 	return string.format("%d h %02d min", h, m)
 end
 
-function L.ShowSelection()
-	local ctx = ctxRef
-	local UI, T, F = ctx.UI, ctx.UI.Theme, ctx.Format
-	if ctx.Controllers.CharacterCreator.Close then
-		ctx.Controllers.CharacterCreator.Close()
-	end
-	if screen then
-		screen:Destroy()
-	end
-	screen = UI.screen("MiamiLogin", 60)
-	startLobbyCamera()
-	local vp = Workspace.CurrentCamera.ViewportSize
-	local narrow = vp.X < 700
-	local w = narrow and (vp.X - 24) or math.clamp(vp.X * 0.36, 330, 460)
-	local panel = UI.new("Frame", { Position = narrow and UDim2.new(0, 12, 0.5, 0) or UDim2.fromOffset(28, 70), Size = narrow and UDim2.new(1, -24, 0.5, -12) or UDim2.new(0, w, 1, -98), BackgroundColor3 = T.Bg, BackgroundTransparency = 0.08, Parent = screen })
-	UI.corner(panel, 16)
-	UI.stroke(panel, T.Stroke, 1, 0.2)
-	UI.pad(panel, 22)
-	UI.new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 40), Font = T.FontBlack, TextSize = 34, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Left, Text = "MIAMI STATE", Parent = panel })
-	local sub = UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 40), Size = UDim2.new(1, 0, 0, 18), Font = T.FontBold, TextSize = 13, TextColor3 = T.Accent, TextXAlignment = Enum.TextXAlignment.Left, Text = "CHARAKTERAUSWAHL", Parent = panel })
-	UI.new("UIGradient", { Color = ColorSequence.new(T.Accent, T.Accent2), Parent = sub })
-	local list = UI.scroll(panel, { Position = UDim2.fromOffset(0, 74), Size = UDim2.new(1, 0, 1, -140) })
-	UI.list(list, 10)
-	local r = ctx.Request("Character.Info", nil, true)
-	local info = r.data or { Characters = {}, Slots = 1 }
-	local chosen = info.Characters[1]
-	for _, c in ipairs(info.Characters) do
-		local card = UI.new("Frame", { BackgroundColor3 = T.Panel2, Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = list })
-		UI.corner(card, 12)
-		UI.stroke(card, T.Accent, 1.5, 0.1)
-		UI.pad(card, 14)
-		UI.list(card, 4)
-		UI.label(card, c.Name, 22, { Font = T.FontBlack })
-		UI.label(card, c.Job .. (c.WorkJob ~= "" and ("  |  " .. c.WorkJob) or ""), 13, { TextColor3 = T.Accent, Font = T.FontBold })
-		local grid = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = card })
-		UI.new("UIGridLayout", { CellSize = UDim2.new(0.5, -6, 0, 40), CellPadding = UDim2.fromOffset(8, 6), Parent = grid })
-		for _, s in ipairs({ { "BARGELD", F.money(c.Cash) }, { "BANK", F.money(c.Bank) }, { "SPIELZEIT", fmtHours(c.PlayTime) }, { "LETZTER ORT", c.Location }, { "FAHRZEUGE", tostring(c.Vehicles) }, { "IMMOBILIEN", tostring(c.Properties) } }) do
-			local cell = UI.new("Frame", { BackgroundTransparency = 1, Parent = grid })
-			UI.new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 14), Font = T.FontBold, TextSize = 10, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Left, Text = s[1], Parent = cell })
-			UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 15), Size = UDim2.new(1, 0, 0, 20), Font = T.FontBlack, TextSize = 15, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = s[2], Parent = cell })
+-- Update 4: keine Charakterauswahl mehr - direkter Einstieg mit GTA-artiger Kamerafahrt -------------------------------
+local SPAWN_FLIGHT = 7.5 -- Sekunden Kamerafahrt
+local blackGui
+
+local function black(on, fadeTime)
+	local UI = ctxRef.UI
+	if on then
+		if not blackGui then
+			blackGui = UI.screen("MiamiLoginFade", 200)
+			UI.new("Frame", { Name = "F", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, Parent = blackGui })
 		end
-		UI.label(card, "Charakter-ID " .. tostring(c.Id), 10, { TextColor3 = T.Muted })
+		TweenService:Create(blackGui.F, TweenInfo.new(fadeTime or 0.35), { BackgroundTransparency = 0 }):Play()
+	elseif blackGui then
+		local g = blackGui
+		blackGui = nil
+		TweenService:Create(g.F, TweenInfo.new(fadeTime or 0.8), { BackgroundTransparency = 1 }):Play()
+		task.delay((fadeTime or 0.8) + 0.05, function()
+			g:Destroy()
+		end)
 	end
-	for i = #info.Characters + 1, math.max(2, info.Slots + 1) do
-		local lock = UI.new("Frame", { BackgroundColor3 = T.Panel, Size = UDim2.new(1, -6, 0, 54), Parent = list })
-		UI.corner(lock, 12)
-		UI.stroke(lock, T.Stroke, 1, 0.4)
-		UI.pad(lock, 14)
-		UI.label(lock, "\u{1F512}  Weiterer Charakterplatz", 14, { Font = T.FontBold, TextColor3 = T.Muted })
-		UI.label(lock, "Folgt in einem spaeteren Update", 11, { TextColor3 = T.Muted, Position = UDim2.fromOffset(0, 18) })
-	end
-	local enter = UI.button(panel, "SPIEL BETRETEN", "primary", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 52), TextSize = 18 })
-	UI.new("UIGradient", { Color = ColorSequence.new(T.Accent, T.Accent2), Parent = enter })
-	local busy = false
-	enter.MouseButton1Click:Connect(function()
-		if busy or not chosen then
-			return
-		end
-		busy = true
-		enter.Text = "WIRD GELADEN ..."
-		local res = ctx.Request("Character.Enter", {})
-		if res.ok then
-			L.OnEntered()
-		else
-			busy = false
-			enter.Text = "SPIEL BETRETEN"
-		end
-	end)
-	L.ViewControls(screen)
 end
 
--- Einstieg abgeschlossen ---------------------------------------------------------------------------------------------
-function L.OnEntered()
+-- Spiel betreten (Server setzt die Figur an die letzte Position bzw. den Startpunkt); bei Fehler erneut versuchen
+function L.AutoEnter()
 	local ctx = ctxRef
 	if ctx.Entered then
 		return
 	end
-	ctx.Entered = true
-	-- weicher Uebergang
-	local UI = ctx.UI
-	local fade = UI.screen("MiamiLoginFade", 200)
-	local f = UI.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, Parent = fade })
-	TweenService:Create(f, TweenInfo.new(0.35), { BackgroundTransparency = 0 }):Play()
-	task.wait(0.4)
+	if ctx.Controllers.CharacterCreator.Close then
+		ctx.Controllers.CharacterCreator.Close()
+	end
+	black(true, 0.3)
+	for attempt = 1, 20 do
+		local res = ctx.Request("Character.Enter", {}, attempt < 20)
+		if res.ok then
+			if res.msg then
+				task.delay(SPAWN_FLIGHT + 0.3, function()
+					ctx.UI.toast(res.msg, "success")
+				end)
+			end
+			L.OnEntered()
+			return
+		end
+		task.wait(1.5)
+	end
+	black(false)
+end
+
+-- Kamerafahrt: startet hoch ueber der Stadt, sinkt in einer weichen Spirale zum Spawnpunkt und endet genau dort,
+-- wo die normale Spielerkamera beginnt (kein Sprung beim Uebergang). Steuerung bleibt bis zum Ende gesperrt.
+local function spawnFlight()
+	local cam = Workspace.CurrentCamera
+	local char = player.Character or player.CharacterAdded:Wait()
+	local root = char:WaitForChild("HumanoidRootPart", 10)
+	if not root then
+		return
+	end
+	-- warten, bis die Figur vom Server an den Spawnpunkt gesetzt wurde (nicht mehr in der Lobby ueber der Stadt)
+	local t0 = os.clock()
+	while root.Position.Y > 900 and os.clock() - t0 < 6 do
+		task.wait(0.05)
+	end
+	pcall(function()
+		player:RequestStreamAroundAsync(root.Position, 4)
+	end)
+	local focus = root.Position + Vector3.new(0, 1.5, 0)
+	local look = root.CFrame.LookVector
+	local flat = Vector3.new(look.X, 0, look.Z)
+	flat = flat.Magnitude > 0.1 and flat.Unit or Vector3.new(0, 0, -1)
+	-- Endpunkt = Standard-Folgekamera (12.5 Studs hinter dem Kopf, leicht von oben)
+	local endDir = (flat * math.cos(math.rad(18)) - Vector3.yAxis * math.sin(math.rad(18))).Unit
+	local endPos = focus - endDir * 12.5
+	local endAng = math.atan2(-endDir.X, -endDir.Z) -- Blick vom Kamerastandort nach vorn
+	local startAng = endAng + math.rad(140)
+	local H0, H1 = 1700, endPos.Y - focus.Y
+	local R0, R1 = 520, (Vector2.new(endPos.X - focus.X, endPos.Z - focus.Z)).Magnitude
+	cam.CameraType = Enum.CameraType.Scriptable
+	local function frame(a)
+		-- weiche Kurve: langsam starten, zuegig sinken, sanft auslaufen
+		local e = a < 0.5 and 4 * a * a * a or 1 - (-2 * a + 2) ^ 3 / 2
+		local h = H1 + (H0 - H1) * ((1 - e) ^ 2.2)
+		local r = R1 + (R0 - R1) * ((1 - e) ^ 1.6)
+		local ang = startAng + (endAng - startAng) * e
+		local pos = focus + Vector3.new(-math.sin(ang) * r, h, -math.cos(ang) * r)
+		if a >= 1 then
+			pos = endPos
+		end
+		-- Blickziel: anfangs steil nach unten auf die Stadt, am Ende auf den Kopf
+		cam.CFrame = CFrame.lookAt(pos, focus)
+		cam.FieldOfView = 50 + 20 * e -- Zoom-Effekt
+	end
+	frame(0)
+	black(false, 0.9)
+	local start = os.clock()
+	while true do
+		local a = math.clamp((os.clock() - start) / SPAWN_FLIGHT, 0, 1)
+		frame(a)
+		if a >= 1 then
+			break
+		end
+		RunService.RenderStepped:Wait()
+	end
+	cam.FieldOfView = 70
+	cam.CameraType = Enum.CameraType.Custom
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		cam.CameraSubject = hum
+	end
+end
+
+-- Einstieg abgeschlossen: Kamerafahrt, danach HUD + Steuerung frei
+local entering = false
+function L.OnEntered()
+	local ctx = ctxRef
+	if ctx.Entered or entering then
+		return
+	end
+	entering = true
+	black(true, 0.25)
+	task.wait(0.3)
 	if screen then
 		screen:Destroy()
 		screen = nil
@@ -271,18 +308,18 @@ function L.OnEntered()
 	end
 	stopLobbyCamera()
 	hideOthers()
+	controls(false)
+	spawnFlight()
 	for gui in pairs(hidden) do
 		if gui.Parent then
 			gui.Enabled = true
 		end
 	end
 	hidden = {}
+	ctx.Entered = true
 	controls(true)
-	task.wait(0.3)
-	TweenService:Create(f, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
-	task.delay(0.7, function()
-		fade:Destroy()
-	end)
+	black(false, 0.3)
+	entering = false
 end
 
 -- Ablauf ----------------------------------------------------------------------------------------------------------------
@@ -295,10 +332,10 @@ function L.ShowMenu()
 		return
 	end
 	if ctx.Profile.Character.Created then
-		L.ShowSelection()
+		L.AutoEnter() -- Update 4: keine Charakterauswahl, direkt ins Spiel
 	else
 		startLobbyCamera()
-		ctx.Controllers.CharacterCreator.Open(ctx, { OnCreated = L.ShowSelection })
+		ctx.Controllers.CharacterCreator.Open(ctx, { OnCreated = L.AutoEnter })
 	end
 end
 
@@ -319,7 +356,11 @@ function L.Start(ctx)
 		while not ctx.Entered and not (player:GetAttribute("LobbyPod") and player:GetAttribute("LoadingDone")) do
 			task.wait(0.2)
 		end
-		if not ctx.Entered then
+		-- Update 4: Lobby-Kamera nur noch fuer die Charaktererstellung (bestehende Charaktere steigen direkt ein)
+		while not ctx.Profile do
+			task.wait(0.1)
+		end
+		if not ctx.Entered and not ctx.Profile.Character.Created then
 			startLobbyCamera()
 		end
 	end)

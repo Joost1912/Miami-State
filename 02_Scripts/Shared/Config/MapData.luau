@@ -54,7 +54,6 @@ MapData.POICategories = {
 	{ Id = "Jeweler", Name = "Juwelier", Icon = "💎", Color = Color3.fromRGB(170, 110, 255), Mini = false },
 	{ Id = "Guns", Name = "Waffenhaendler", Icon = "🎯", Color = Color3.fromRGB(200, 120, 60), Mini = false },
 	{ Id = "Club", Name = "Clubs & Unterhaltung", Icon = "🎵", Color = Color3.fromRGB(255, 72, 168), Mini = false },
-	{ Id = "Restaurant", Name = "Restaurants & Cafes", Icon = "🍴", Color = Color3.fromRGB(240, 190, 60), Mini = false, Detail = true },
 	{ Id = "Shop", Name = "Geschaefte", Icon = "🛍", Color = Color3.fromRGB(64, 224, 255), Mini = false, Detail = true },
 	{ Id = "Parking", Name = "Parkhaus", Icon = "🅿", Color = Color3.fromRGB(80, 140, 255), Mini = false, Detail = true },
 	{ Id = "Jobs", Name = "Arbeit & Behoerden", Icon = "💼", Color = Color3.fromRGB(200, 150, 90), Mini = true },
