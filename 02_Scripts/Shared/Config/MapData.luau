@@ -6,6 +6,8 @@ MapData.Bounds = { X0 = -3800, X1 = 3000, Z0 = -3000, Z1 = 2800 } -- Update 3: W
 MapData.LandRects = {
 	{ X0 = -3640, X1 = -720, Z0 = -2085, Z1 = 2800 },
 	{ X0 = -720, X1 = 1000, Z0 = -3000, Z1 = 2800 },
+	{ X0 = -1664, X1 = -1116, Z0 = -2997, Z1 = -2203 }, -- Gefaengnisinsel (Schritt 48)
+	{ X0 = -1517, X1 = -1483, Z0 = -2206, Z1 = -2066 }, -- Bruecke zur Insel
 }
 
 -- Reihenfolge = Prioritaet bei Ueberschneidung

@@ -113,6 +113,11 @@ do
 		-- Update 3: Kuestenschnitt (Schritt 39) - Kartenteile im Wasser entfernen, Navigation nicht hindurch
 		if extra.Clip then
 			local function clipped(x, z)
+				for _, k in ipairs(extra.ClipKeep or {}) do
+					if x >= k.X0 and x <= k.X1 and z >= k.Z0 and z <= k.Z1 then
+						return false
+					end
+				end
 				for _, c in ipairs(extra.Clip) do
 					if x < c.X1 and (c.Z1 == nil or z < c.Z1) then
 						return true
