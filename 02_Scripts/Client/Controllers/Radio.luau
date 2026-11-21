@@ -32,7 +32,7 @@ function R.Incoming(ctx, msg)
 	elseif msg.Kind == "panic" then
 		ctx.UI.toast("FUNK " .. msg.Ch .. " | " .. msg.From .. ": " .. msg.Text, "error")
 	elseif msg.Kind == "dispatch" then
-		ctx.UI.toast("DISPATCH: " .. msg.Text, "info")
+		ctx.UI.toast("DISPATCH: " .. msg.Text, "info", true)
 	end
 end
 

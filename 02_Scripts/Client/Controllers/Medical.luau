@@ -11,7 +11,8 @@ local report
 
 function Med.Close() end
 
-local LABELS = { Minor = { "LEICHT VERLETZT", Color3.fromRGB(255, 196, 80) }, Severe = { "SCHWER VERLETZT", Color3.fromRGB(255, 110, 60) } }
+-- Keine Dauer-Einblendung mehr bei leichter/schwerer Verletzung: der Zustand ist an der Lebensleiste zu sehen.
+local LABELS = {}
 
 local function setPose(lying)
 	local char = Players.LocalPlayer.Character

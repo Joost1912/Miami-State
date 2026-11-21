@@ -12,15 +12,20 @@ local screen, viewport, canvas, routeLayer, playerDot, info, scaleObj
 local zoom, pan = 1, Vector2.zero
 local BASE = 0.25 -- Pixel pro Stud im Kartenmassstab 1
 local renderConn
-local detailIcons = {} -- Prompt 15: erst beim Hineinzoomen sichtbar
 local nearbyLayer
-local hidden = {}
 
 -- Farben (Kartenstil, dunkel)
 local COL = {
 	Water = Color3.fromRGB(16, 38, 58), Land = Color3.fromRGB(30, 36, 44), Green = Color3.fromRGB(38, 70, 48),
 	Lot = Color3.fromRGB(48, 52, 60), Street = Color3.fromRGB(150, 156, 170), Highway = Color3.fromRGB(240, 196, 90),
 	Building = Color3.fromRGB(64, 72, 88), Tall = Color3.fromRGB(84, 96, 120), Route = Color3.fromRGB(80, 200, 255),
+}
+
+-- Farben der grossen Karte (V)
+local ATLAS = {
+	Water = Color3.fromRGB(30, 98, 128), Land = Color3.fromRGB(54, 60, 69), Green = Color3.fromRGB(62, 124, 84),
+	Street = Color3.fromRGB(142, 150, 164), Highway = Color3.fromRGB(236, 182, 88),
+	Building = Color3.fromRGB(76, 84, 98), Tall = Color3.fromRGB(98, 110, 132),
 }
 
 -- Geometrie ------------------------------------------------------------------------------------------
@@ -62,18 +67,19 @@ end
 -- Zeichnet die statischen Ebenen in einen Container (Massstab s). opts.minimal = Minimap (weniger Ebenen)
 function M.Build(container, s, opts)
 	opts = opts or {}
+	local A = opts.atlas and ATLAS or nil
 	local G, D = geo(), ctxRef.Config.MapData
 	local B = bounds()
 	container.Size = UDim2.fromOffset((B.X1 - B.X0) * s, (B.Z1 - B.Z0) * s)
-	container.BackgroundColor3 = COL.Water
-	container.BackgroundTransparency = opts.clean and 1 or 0
+	container.BackgroundColor3 = A and A.Water or COL.Water
+	container.BackgroundTransparency = (opts.clean and not A) and 1 or 0
 	-- Festland (alles westlich der Bucht) und Inseln als Landflaeche, Palmetto Bay bleibt Wasser
 	-- Update 3: Festland aus MapData.LandRects (nach dem Kuestenschnitt), sonst ein Rechteck bis zur Bucht
 	for _, L in ipairs(D.LandRects or { { X0 = B.X0, X1 = 1000, Z0 = B.Z0, Z1 = B.Z1 } }) do
 		local land = rect(container, (L.X0 + L.X1) / 2, (L.Z0 + L.Z1) / 2, L.X1 - L.X0, L.Z1 - L.Z0, 0, COL.Land, s, 1)
 		land.Name = "Mainland"
 		if opts.clean then
-			land.BackgroundColor3, land.BackgroundTransparency = Color3.fromRGB(34, 38, 46), 0.45
+			land.BackgroundColor3, land.BackgroundTransparency = A and A.Land or Color3.fromRGB(34, 38, 46), A and 0 or 0.45
 		end
 	end
 	for _, d in ipairs(D.Districts) do
@@ -81,7 +87,7 @@ function M.Build(container, s, opts)
 			local f = rect(container, (d.X0 + d.X1) / 2, (d.Z0 + d.Z1) / 2, d.X1 - d.X0, d.Z1 - d.Z0, 0, COL.Land, s, 1)
 			f.Name = "District"
 			if opts.clean then
-				f.BackgroundColor3, f.BackgroundTransparency = Color3.fromRGB(34, 38, 46), 0.45
+				f.BackgroundColor3, f.BackgroundTransparency = A and A.Land or Color3.fromRGB(34, 38, 46), A and 0 or 0.45
 			end
 		end
 	end
@@ -89,9 +95,9 @@ function M.Build(container, s, opts)
 		return
 	end
 	for _, g in ipairs(G.Green) do
-		local f = rect(container, g[1], g[2], g[3], g[4], g[5], COL.Green, s, 2)
+		local f = rect(container, g[1], g[2], g[3], g[4], g[5], A and A.Green or COL.Green, s, 2)
 		if opts.clean then
-			f.BackgroundTransparency = 0.55
+			f.BackgroundTransparency = A and 0.15 or 0.55
 		end
 	end
 	if not opts.clean then -- Update 3: saubere Karte ohne Parkplatzflaechen
@@ -100,14 +106,14 @@ function M.Build(container, s, opts)
 		end
 	end
 	for _, g in ipairs(G.Roads) do
-		local col = (g[6] == "Highway" or g[6] == "Ramp") and COL.Highway or (opts.clean and Color3.fromRGB(196, 200, 208) or COL.Street)
+		local col = (g[6] == "Highway" or g[6] == "Ramp") and (A and A.Highway or COL.Highway) or (A and A.Street or (opts.clean and Color3.fromRGB(196, 200, 208) or COL.Street))
 		rect(container, g[1], g[2], g[3], g[4], g[5], col, s, (g[6] == "Highway" or g[6] == "Ramp") and 4 or 3)
 	end
 	for _, g in ipairs(G.Buildings) do
 		if not opts.minimal or g[3] * g[4] > 900 then
-			local f = rect(container, g[1], g[2], g[3], g[4], g[5], (g[6] or 0) > 60 and COL.Tall or COL.Building, s, 5)
+			local f = rect(container, g[1], g[2], g[3], g[4], g[5], (g[6] or 0) > 60 and (A and A.Tall or COL.Tall) or (A and A.Building or COL.Building), s, 5)
 			if opts.clean then
-				f.BackgroundTransparency = 0.7
+				f.BackgroundTransparency = A and 0.3 or 0.7
 			end
 		end
 	end
@@ -120,9 +126,9 @@ function M.Build(container, s, opts)
 			t.Position = UDim2.fromOffset(p.X, p.Y)
 			t.Size = UDim2.fromOffset(300, 30)
 			t.Font = Enum.Font.GothamBlack
-			t.TextSize = opts.clean and 18 or 22
+			t.TextSize = A and 13 or (opts.clean and 18 or 22)
 			t.TextColor3 = opts.clean and Color3.fromRGB(220, 224, 232) or d.Color
-			t.TextTransparency = opts.clean and 0.62 or 0.35
+			t.TextTransparency = A and 0.3 or (opts.clean and 0.62 or 0.35)
 			t.TextStrokeTransparency = 0.6
 			t.Text = d.Name:upper()
 			t.ZIndex = 6
@@ -456,7 +462,81 @@ local function navTick()
 	end
 end
 
--- Grosse Karte -------------------------------------------------------------------------------------------
+-- Grosse Karte (V): kompaktes Fenster in der Bildschirmmitte, zeigt beim Oeffnen die ganze Stadt. Keine Legende:
+-- Hauptorte sind immer mit Symbol + Name markiert, weitere Orte erscheinen stufenweise beim Hineinzoomen.
+local panel, minZoom, lastZoom, viewSize = nil, 1, nil, Vector2.new(600, 500)
+local markers, counters, districts = {}, {}, {}
+local ZOOM_MAX = 6
+local LEVEL1 = { Police = true, Hospital = true, Fire = true, Dealership = true, Port = true }
+
+local function levelOf(p, cat)
+	if p[2] == "Geldautomat" then
+		return 3
+	end
+	if LEVEL1[cat.Id] or cat.Id == "Bank" or tostring(p[2]):find("Jobcenter", 1, true) then
+		return 1
+	end
+	return ctxRef.Config.MapData.IsDetail(p) and 3 or 2
+end
+
+-- Symbole bleiben unabhaengig vom Zoom gleich gross; Namen weichen einander aus
+local function refreshMarkers()
+	local k = 1 / zoom
+	for _, c in ipairs(counters) do
+		c.Scale = k
+	end
+	if nearbyLayer then
+		for _, ic in ipairs(nearbyLayer:GetChildren()) do
+			local c = ic:FindFirstChild("Counter")
+			if c then
+				c.Scale = k
+			end
+		end
+	end
+	local r = zoom / minZoom
+	local boxes = {}
+	local function free(x0, y0, x1, y1)
+		for _, b in ipairs(boxes) do
+			if x0 < b[3] and x1 > b[1] and y0 < b[4] and y1 > b[2] then
+				return false
+			end
+		end
+		return true
+	end
+	for _, m in ipairs(markers) do
+		m.Icon.Visible = m.Level == 1 or (m.Level == 2 and r >= 1.5) or (m.Level == 3 and r >= 3.5)
+		if m.Icon.Visible then
+			local h = m.Size / 2 + 1
+			table.insert(boxes, { m.X * zoom - h, m.Y * zoom - h, m.X * zoom + h, m.Y * zoom + h })
+		end
+	end
+	for _, m in ipairs(markers) do
+		local want = m.Label and m.Icon.Visible and (m.Level == 1 or (m.Level == 2 and r >= 2) or (m.Level == 3 and r >= 5))
+		if m.Label then
+			m.Label.Visible = false
+		end
+		if want then
+			local x, y, gap = m.X * zoom, m.Y * zoom, m.Size / 2 + 4
+			if free(x + gap, y - 11, x + gap + m.LabelW, y + 11) then
+				m.Label.AnchorPoint = Vector2.new(0, 0.5)
+				m.Label.Position = UDim2.new(1, 4, 0.5, 0)
+				m.Label.Visible = true
+				table.insert(boxes, { x + gap, y - 11, x + gap + m.LabelW, y + 11 })
+			elseif free(x - gap - m.LabelW, y - 11, x - gap, y + 11) then
+				m.Label.AnchorPoint = Vector2.new(1, 0.5)
+				m.Label.Position = UDim2.new(0, -4, 0.5, 0)
+				m.Label.Visible = true
+				table.insert(boxes, { x - gap - m.LabelW, y - 11, x - gap, y + 11 })
+			end
+		end
+	end
+	-- Stadtteilnamen nur, wo sie keine Markierung verdecken
+	for _, d in ipairs(districts) do
+		local x, y = d.X * zoom, d.Y * zoom
+		d.Label.Visible = free(x - d.W / 2, y - 9, x + d.W / 2, y + 9)
+	end
+end
+
 function M.Close()
 	if renderConn then
 		renderConn:Disconnect()
@@ -472,33 +552,48 @@ local function applyView()
 		return
 	end
 	scaleObj.Scale = zoom
-	local vs = viewport.AbsoluteSize
 	local B = bounds()
 	local w, h = (B.X1 - B.X0) * BASE * zoom, (B.Z1 - B.Z0) * BASE * zoom
-	-- Verschieben begrenzen
-	pan = Vector2.new(math.clamp(pan.X, math.min(0, vs.X - w), 0), math.clamp(pan.Y, math.min(0, vs.Y - h), 0))
+	local function axis(p, size, view)
+		if size <= view then
+			return (view - size) / 2
+		end
+		return math.clamp(p, view - size, 0)
+	end
+	pan = Vector2.new(axis(pan.X, w, viewSize.X), axis(pan.Y, h, viewSize.Y))
 	canvas.Position = UDim2.fromOffset(pan.X, pan.Y)
-	-- Prompt 15: Detailorte (Laeden, Restaurants, Geldautomaten ...) erst beim Hineinzoomen
-	local showDetail = zoom >= ctxRef.Config.MapData.DetailZoom
-	for _, e in ipairs(detailIcons) do
-		e.Icon.Visible = showDetail and not hidden[e.Cat]
+	if zoom ~= lastZoom then
+		lastZoom = zoom
+		refreshMarkers()
 	end
 end
 
 local function centerOn(x, z)
 	local p = M.ToMap(x, z, BASE) * zoom
-	local vs = viewport.AbsoluteSize
-	pan = Vector2.new(vs.X / 2 - p.X, vs.Y / 2 - p.Y)
+	pan = viewSize / 2 - p
 	applyView()
 end
 
 local function setZoom(nz, focus)
 	local old = zoom
-	zoom = math.clamp(nz, 0.35, 5)
-	focus = focus or viewport.AbsoluteSize / 2
+	zoom = math.clamp(nz, minZoom, ZOOM_MAX)
+	focus = focus or viewSize / 2
 	-- Punkt unter dem Mauszeiger bleibt stehen
 	pan = focus - (focus - pan) * (zoom / old)
 	applyView()
+end
+
+-- Fenstergroesse: Seitenverhaeltnis der Karte, passt immer vollstaendig in die Bildschirmmitte
+local function layout()
+	local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+	local B = bounds()
+	local ratio = (B.X1 - B.X0) / (B.Z1 - B.Z0)
+	local h = math.min(vp.Y * 0.84, vp.X * 0.86 / ratio)
+	local w = h * ratio
+	panel.Size = UDim2.fromOffset(w + 16, h + 16)
+	viewport.Size = UDim2.fromOffset(w, h)
+	viewSize = Vector2.new(w, h)
+	minZoom = w / ((B.X1 - B.X0) * BASE)
 end
 
 local function showInfo(title, sub, x, z, y)
@@ -509,99 +604,98 @@ local function showInfo(title, sub, x, z, y)
 	UI.stroke(info, Color3.new(1, 1, 1), 1, 0.85)
 	UI.pad(info, 12)
 	UI.list(info, 6)
-	UI.label(info, title, 17, { Font = T.FontBlack })
+	UI.label(info, title, 16, { Font = T.FontBlack })
 	local p = rootPos()
 	local dist = p and (Vector3.new(x, p.Y, z) - p).Magnitude or 0
-	UI.label(info, string.format("%s  -  %s  -  %d m", sub, ctxRef.Config.MapData.DistrictAt(x, z), math.floor(dist * 0.28)), 12, { TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 30), TextWrapped = true })
-	local go = UI.button(info, "NAVIGATION STARTEN", "primary", { Size = UDim2.new(1, 0, 0, 34), TextSize = 13 })
+	UI.label(info, string.format("%s  ·  %s  ·  %d m", sub, ctxRef.Config.MapData.DistrictAt(x, z), math.floor(dist * 0.28)), 12, { TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 30), TextWrapped = true })
+	local row = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34), Parent = info })
+	UI.list(row, 6, true)
+	local go = UI.button(row, "NAVIGATION", "primary", { Size = UDim2.new(1, -40, 1, 0), TextSize = 12 })
 	go.MouseButton1Click:Connect(function()
 		Nav.SetTarget(x, z, title, y)
 		info.Visible = false
 	end)
-	local close = UI.button(info, "Schliessen", "secondary", { Size = UDim2.new(1, 0, 0, 28), TextSize = 12 })
+	local close = UI.button(row, "X", "secondary", { Size = UDim2.fromOffset(34, 34), TextSize = 13 })
 	close.MouseButton1Click:Connect(function()
 		info.Visible = false
 	end)
 end
 
--- (Legendenfilter: hidden, oben deklariert)
 local function buildScreen()
 	local UI, T = ctxRef.UI, ctxRef.UI.Theme
 	local D = ctxRef.Config.MapData
 	screen = UI.screen("MiamiCityMap", 25)
-	-- Update 3: sauberer, transparenter Kartenstil (kein Rahmen, dezent abgedunkelter Hintergrund)
-	-- Update 4: breite Vollbild-Karte - Karte nutzt fast den ganzen Bildschirm, Legende als Leiste darunter
-	UI.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(6, 8, 12), BackgroundTransparency = 0.25, Parent = screen })
-	local win = UI.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = screen })
-	-- Kopfzeile
-	local head = UI.new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(24, 14), Size = UDim2.new(1, -48, 0, 48), Parent = win })
-	UI.new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(0.6, 0, 0, 26), Font = T.FontBlack, TextSize = 24, TextColor3 = T.Text, TextStrokeTransparency = 0.6, TextXAlignment = Enum.TextXAlignment.Left, Text = "STADTKARTE  ·  MIAMI STATE", Parent = head })
-	UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 28), Size = UDim2.new(0.6, 0, 0, 18), Font = T.FontBold, TextSize = 13, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Left, Text = "Klick auf die Karte oder ein Symbol: Wegpunkt setzen  ·  Mausrad: Zoom  ·  Ziehen: verschieben  ·  V: schliessen", Parent = head })
-	local closeBtn = UI.button(head, "✕", "secondary", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(48, 48), TextSize = 22, BackgroundTransparency = 0.2 })
-	closeBtn.MouseButton1Click:Connect(function()
+	local dim = UI.new("TextButton", { AutoButtonColor = false, Modal = true, Text = "", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(4, 6, 10), BackgroundTransparency = 0.42, Parent = screen })
+	dim.MouseButton1Click:Connect(function()
+		-- nur ein Klick ausserhalb des Kartenfensters schliesst die Karte
+		local m = UserInputService:GetMouseLocation() - Vector2.new(0, game:GetService("GuiService"):GetGuiInset().Y)
+		local a, b = panel.AbsolutePosition, panel.AbsolutePosition + panel.AbsoluteSize
+		if m.X >= a.X and m.X <= b.X and m.Y >= a.Y and m.Y <= b.Y then
+			return
+		end
 		M.Close()
 		ctxRef.Closed("CityMap")
 	end)
-	local stopNav = UI.button(head, "NAVIGATION BEENDEN", "danger", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -58, 0, 6), Size = UDim2.fromOffset(190, 36), TextSize = 12 })
-	stopNav.MouseButton1Click:Connect(function()
-		Nav.Clear()
-	end)
-	local function syncNavBtn()
-		stopNav.Visible = Nav.Target ~= nil
-	end
-	Nav.Changed.Event:Connect(syncNavBtn)
-	syncNavBtn()
-	-- Kartenfenster
-	viewport = UI.new("Frame", { Position = UDim2.fromOffset(24, 70), Size = UDim2.new(1, -48, 1, -70 - 118), BackgroundTransparency = 1, ClipsDescendants = true, Active = true, Parent = win })
+	panel = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(12, 15, 22), Active = true, Parent = screen })
+	UI.corner(panel, 16)
+	UI.stroke(panel, Color3.new(1, 1, 1), 1, 0.8)
+	viewport = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, ClipsDescendants = true, Active = true, Parent = panel })
 	canvas = UI.new("Frame", { BorderSizePixel = 0, Parent = viewport })
 	scaleObj = UI.new("UIScale", { Parent = canvas })
-	M.Build(canvas, BASE, { clean = true })
+	M.Build(canvas, BASE, { clean = true, atlas = true })
+	UI.new("UIGradient", { Rotation = 35, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(170, 190, 210)), Parent = canvas })
+	for _, c in ipairs(canvas:GetChildren()) do
+		if c.Name == "DistrictLabel" then
+			table.insert(counters, UI.new("UIScale", { Parent = c }))
+			table.insert(districts, { Label = c, X = c.Position.X.Offset, Y = c.Position.Y.Offset, W = #c.Text * 9.5 })
+		end
+	end
 	routeLayer = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 15, Parent = canvas })
 	local poiLayer = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 20, Parent = canvas })
 	local G = ctxRef.Config.MapGeo
-	local iconsByCat = {}
 	for _, p in ipairs(G and G.POI or {}) do
 		local cat = D.Category(p[1])
+		local level = levelOf(p, cat)
+		local size = level == 1 and 30 or (level == 2 and 22 or 18)
 		local pos = M.ToMap(p[3], p[4], BASE)
-		local ic = M.Icon(poiLayer, cat, 22, 20)
+		local ic = M.Icon(poiLayer, cat, size, 20 + (3 - level))
 		ic.Position = UDim2.fromOffset(pos.X, pos.Y)
-		-- Update 3: wichtige Orte mit Namen (Detailorte nur beim Hineinzoomen, siehe applyView)
+		ic.Visible = level == 1
+		table.insert(counters, UI.new("UIScale", { Parent = ic }))
+		local label, labelW
 		if p[2] ~= "Geldautomat" then
-			UI.new("TextLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, 5, 0.5, 0), Size = UDim2.fromOffset(160, 16), Font = T.FontBold, TextSize = 13, TextColor3 = cat.Color:Lerp(Color3.new(1, 1, 1), 0.25), TextStrokeTransparency = 0.45, TextXAlignment = Enum.TextXAlignment.Left, Text = p[2], ZIndex = 21, Parent = ic })
+			local short = (tostring(p[2]):gsub("%s*%b()", ""))
+			labelW = #short * (level == 1 and 6.5 or 5.8) + 14
+			label = UI.new("TextLabel", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, 4, 0.5, 0), Size = UDim2.fromOffset(labelW, level == 1 and 21 or 18), BackgroundColor3 = Color3.fromRGB(10, 13, 20), BackgroundTransparency = 0.12, Font = T.FontBold, TextSize = level == 1 and 12 or 11, TextColor3 = Color3.new(1, 1, 1), Text = short, Visible = false, ZIndex = 24, Parent = ic })
+			UI.corner(label, 6)
 		end
 		ic.MouseButton1Click:Connect(function()
 			showInfo(p[2], cat.Name, p[3], p[4])
 		end)
-		iconsByCat[cat.Id] = iconsByCat[cat.Id] or {}
-		table.insert(iconsByCat[cat.Id], ic)
-		if D.IsDetail(p) then
-			table.insert(detailIcons, { Icon = ic, Cat = cat.Id })
-		end
+		table.insert(markers, { Icon = ic, Label = label, LabelW = labelW, X = pos.X, Y = pos.Y, Level = level, Size = size })
 	end
-	-- Prompt 15: temporaere Orte in der Naehe (Dealer, Snackautomaten) - nur was der Server schickt
+	table.sort(markers, function(a, b)
+		return a.Level < b.Level
+	end)
+	-- temporaere Orte in der Naehe (Dealer, Snackautomaten) - nur was der Server schickt
 	nearbyLayer = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 21, Parent = canvas })
-	M.DrawNearby(nearbyLayer, BASE, 24, 21, function(e, cat)
-		showInfo(e.Name or cat.Name, cat.Name .. " (nur in der Naehe sichtbar)", e.X, e.Z)
-	end)
-	M.NearbyChanged.Event:Connect(function()
-		M.DrawNearby(nearbyLayer, BASE, 24, 21, function(e, cat)
+	local function drawNearby()
+		M.DrawNearby(nearbyLayer, BASE, 22, 21, function(e, cat)
 			showInfo(e.Name or cat.Name, cat.Name .. " (nur in der Naehe sichtbar)", e.X, e.Z)
-		end)
-	end)
-	-- Spielerpfeil (Blickrichtung)
-	-- Update 4: deutliche Spielerposition (Kreis + Blickpfeil)
-	playerDot = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = COL.Route, BackgroundTransparency = 0.15, ZIndex = 30, Parent = canvas })
-	UI.corner(playerDot, 15)
-	UI.stroke(playerDot, Color3.new(1, 1, 1), 2, 0)
-	UI.new("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(22, 22), BackgroundTransparency = 1, Font = T.FontBlack, TextSize = 18, TextColor3 = Color3.new(1, 1, 1), Text = "▲", ZIndex = 31, Parent = playerDot })
-	local you = UI.new("TextLabel", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 4), Size = UDim2.fromOffset(60, 14), BackgroundTransparency = 1, Font = T.FontBlack, TextSize = 12, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.3, Text = "DU", ZIndex = 31, Parent = canvas })
-	playerDot:GetPropertyChangedSignal("Position"):Connect(function()
-		you.Position = playerDot.Position + UDim2.fromOffset(0, 18)
-	end)
-	you.AnchorPoint = Vector2.new(0.5, 0)
-	local targetIcon = UI.new("TextLabel", { AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(26, 30), BackgroundTransparency = 1, Font = T.FontBlack, TextSize = 26, TextColor3 = COL.Route, TextStrokeTransparency = 0.2, Text = "📍", ZIndex = 29, Visible = false, Parent = canvas })
+		end, 1 / zoom)
+	end
+	drawNearby()
+	M.NearbyChanged.Event:Connect(drawNearby)
+	-- Spielerposition mit Blickrichtung
+	playerDot = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(26, 26), BackgroundColor3 = COL.Route, ZIndex = 30, Parent = canvas })
+	UI.corner(playerDot, 13)
+	UI.stroke(playerDot, Color3.new(1, 1, 1), 2.5, 0)
+	UI.new("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.44), Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 1, Font = T.FontBlack, TextSize = 15, TextColor3 = Color3.fromRGB(8, 24, 36), Text = "▲", ZIndex = 31, Parent = playerDot })
+	table.insert(counters, UI.new("UIScale", { Parent = playerDot }))
+	local targetIcon = UI.new("TextLabel", { AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(28, 32), BackgroundTransparency = 1, Font = T.FontBlack, TextSize = 26, TextColor3 = COL.Route, TextStrokeTransparency = 0.2, Text = "📍", ZIndex = 29, Visible = false, Parent = canvas })
+	table.insert(counters, UI.new("UIScale", { Parent = targetIcon }))
 	local function redrawRoute()
-		M.DrawPolyline(routeLayer, Nav.Route, BASE, COL.Route, 5, 15)
+		M.DrawPolyline(routeLayer, Nav.Route, BASE, COL.Route, 9, 15)
 		targetIcon.Visible = Nav.Target ~= nil
 		if Nav.Target then
 			local p = M.ToMap(Nav.Target.X, Nav.Target.Z, BASE)
@@ -611,50 +705,42 @@ local function buildScreen()
 	Nav.Changed.Event:Connect(redrawRoute)
 	redrawRoute()
 
-	-- Update 4: Legende als breite Leiste unter der Karte (Kategorien ein-/ausblenden), Zoom rechts daneben
-	local bar = UI.new("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 24, 1, -14), Size = UDim2.new(1, -48, 0, 96), BackgroundColor3 = Color3.fromRGB(10, 12, 18), BackgroundTransparency = 0.3, Parent = win })
-	UI.corner(bar, 12)
-	UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(14, 6), Size = UDim2.fromOffset(400, 16), Font = T.FontBold, TextSize = 11, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Left, Text = "LEGENDE  ·  anklicken = ein-/ausblenden", Parent = bar })
-	local legend = UI.new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 26), Size = UDim2.new(1, -250, 0, 64), Parent = bar })
-	UI.new("UIGridLayout", { CellSize = UDim2.fromOffset(176, 28), CellPadding = UDim2.fromOffset(6, 6), FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, Parent = legend })
-	local side = UI.new("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 26), Size = UDim2.fromOffset(226, 64), BackgroundTransparency = 1, Parent = bar })
-	for _, cat in ipairs(D.POICategories) do
-		local row = UI.new("TextButton", { AutoButtonColor = true, BackgroundColor3 = T.Panel2, BackgroundTransparency = 0.45, Text = "", Parent = legend })
-		UI.corner(row, 8)
-		local ic = M.Icon(row, cat, 20, 2)
-		ic.Position = UDim2.fromOffset(16, 14)
-		ic.Active = false
-		local n = iconsByCat[cat.Id] and #iconsByCat[cat.Id] or 0
-		local lbl = UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(32, 0), Size = UDim2.new(1, -36, 1, 0), Font = T.FontBold, TextSize = 12, TextColor3 = cat.Color:Lerp(Color3.new(1, 1, 1), 0.35), TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = cat.Name .. "  (" .. n .. ")", Parent = row })
-		row.MouseButton1Click:Connect(function()
-			hidden[cat.Id] = not hidden[cat.Id]
-			for _, i in ipairs(iconsByCat[cat.Id] or {}) do
-				i.Visible = not hidden[cat.Id]
-			end
-			applyView()
-			lbl.TextTransparency = hidden[cat.Id] and 0.6 or 0
-		end)
+	-- schlanke Bedienelemente direkt auf der Karte
+	local title = UI.new("TextLabel", { Position = UDim2.fromOffset(18, 18), Size = UDim2.fromOffset(118, 30), BackgroundColor3 = Color3.fromRGB(10, 13, 20), BackgroundTransparency = 0.15, Font = T.FontBlack, TextSize = 12, TextColor3 = T.Text, Text = "MIAMI STATE", ZIndex = 35, Parent = panel })
+	UI.corner(title, 8)
+	local function roundBtn(text, pos, textSize)
+		local b = UI.new("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = pos, Size = UDim2.fromOffset(34, 34), AutoButtonColor = true, BackgroundColor3 = Color3.fromRGB(10, 13, 20), BackgroundTransparency = 0.12, Font = T.FontBold, TextSize = textSize or 18, TextColor3 = T.Text, Text = text, ZIndex = 35, Parent = panel })
+		UI.corner(b, 9)
+		UI.stroke(b, Color3.new(1, 1, 1), 1, 0.85)
+		return b
 	end
-	local zrow = UI.new("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 14), Size = UDim2.new(1, 0, 0, 36), Parent = side })
-	UI.list(zrow, 6, true)
-	for _, z in ipairs({ { "−", 1 / 1.4 }, { "+", 1.4 }, { "MICH ZEIGEN", 0 } }) do
-		local b = UI.button(zrow, z[1], "secondary", { Size = UDim2.new(z[2] == 0 and 0.5 or 0.25, -4, 1, 0), TextSize = z[2] == 0 and 12 or 18, BackgroundTransparency = 0.3 })
-		b.MouseButton1Click:Connect(function()
-			if z[2] == 0 then
-				local p = rootPos()
-				if p then
-					setZoom(2)
-					centerOn(p.X, p.Z)
-				end
-			else
-				setZoom(zoom * z[2])
-			end
-		end)
+	roundBtn("X", UDim2.new(1, -18, 0, 18), 14).MouseButton1Click:Connect(function()
+		M.Close()
+		ctxRef.Closed("CityMap")
+	end)
+	roundBtn("+", UDim2.new(1, -18, 1, -132)).MouseButton1Click:Connect(function()
+		setZoom(zoom * 1.4)
+	end)
+	roundBtn("−", UDim2.new(1, -18, 1, -94)).MouseButton1Click:Connect(function()
+		setZoom(zoom / 1.4)
+	end)
+	roundBtn("◎", UDim2.new(1, -18, 1, -52), 17).MouseButton1Click:Connect(function()
+		local p = rootPos()
+		if p then
+			setZoom(math.max(zoom, minZoom * 2.4))
+			centerOn(p.X, p.Z)
+		end
+	end)
+	local stopNav = UI.button(panel, "NAVIGATION BEENDEN", "danger", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 18), Size = UDim2.fromOffset(180, 30), TextSize = 11, ZIndex = 35 })
+	stopNav.MouseButton1Click:Connect(function()
+		Nav.Clear()
+	end)
+	local function syncNavBtn()
+		stopNav.Visible = Nav.Target ~= nil
 	end
-	-- Ortsinfo schwebt unten links ueber der Karte
-	info = UI.new("Frame", { BackgroundColor3 = Color3.fromRGB(14, 16, 24), BackgroundTransparency = 0.1, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 36, 1, -124), Size = UDim2.fromOffset(320, 160), Visible = false, ZIndex = 40, Parent = win })
-	UI.corner(info, 12)
-	UI.stroke(info, Color3.new(1, 1, 1), 1, 0.85)
+	Nav.Changed.Event:Connect(syncNavBtn)
+	syncNavBtn()
+	info = UI.new("Frame", { BackgroundColor3 = Color3.fromRGB(12, 15, 22), BackgroundTransparency = 0.04, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 18, 1, -18), Size = UDim2.fromOffset(280, 122), Visible = false, Active = true, ZIndex = 40, Parent = panel })
 
 	-- Eingabe: Zoom (Mausrad), Ziehen, Klick fuer Wegpunkt
 	local dragging, dragStart, panStart, moved = false, nil, nil, false
@@ -676,8 +762,10 @@ local function buildScreen()
 			if delta.Magnitude > 4 then
 				moved = true
 			end
-			pan = panStart + delta
-			applyView()
+			if moved then
+				pan = panStart + delta
+				applyView()
+			end
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
@@ -687,12 +775,20 @@ local function buildScreen()
 				-- Klick ohne Ziehen: Wegpunkt an dieser Stelle
 				local local2 = Vector2.new(input.Position.X, input.Position.Y) - viewport.AbsolutePosition - pan
 				local B = bounds()
-				local wx = local2.X / (BASE * zoom) + B.X0
-				local wz = local2.Y / (BASE * zoom) + B.Z0
-				showInfo("Markierung", "Eigener Wegpunkt", wx, wz)
+				showInfo("Markierung", "Eigener Wegpunkt", local2.X / (BASE * zoom) + B.X0, local2.Y / (BASE * zoom) + B.Z0)
 			end
 		end
 	end)
+	if Workspace.CurrentCamera then
+		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+			if screen and screen.Enabled then
+				layout()
+				zoom = math.max(zoom, minZoom)
+				lastZoom = nil
+				applyView()
+			end
+		end)
+	end
 end
 
 function M.Open(ctx)
@@ -704,25 +800,12 @@ function M.Open(ctx)
 	end
 	if not screen then
 		buildScreen()
-		task.defer(function()
-			-- Update 4: Start-Zoom = ganze Kartenbreite sichtbar, auf den Spieler zentriert (erst wenn das Layout steht)
-			for _ = 1, 30 do
-				if viewport.AbsoluteSize.X > 100 then
-					break
-				end
-				RunService.Heartbeat:Wait()
-			end
-			local B = bounds()
-			local fitW = viewport.AbsoluteSize.X / math.max(1, (B.X1 - B.X0) * BASE)
-			local p = rootPos()
-			setZoom(math.clamp(fitW * 1.15, 0.6, 3))
-			if p then
-				centerOn(p.X, p.Z)
-			end
-		end)
 	end
 	screen.Enabled = true
 	info.Visible = false
+	-- immer mit der ganzen Stadt beginnen
+	layout()
+	zoom, pan, lastZoom = minZoom, Vector2.zero, nil
 	applyView()
 	renderConn = RunService.RenderStepped:Connect(function()
 		local c = Players.LocalPlayer.Character

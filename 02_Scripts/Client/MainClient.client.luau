@@ -219,7 +219,7 @@ Push.OnClientEvent:Connect(function(kind, data)
 	elseif kind == "OpenJobs" then
 		ctx.Open("Jobs")
 	elseif kind == "Dialog" then
-		UI.toast(data.Name .. ": " .. data.Text, "info")
+		UI.toast(data.Name .. ": " .. data.Text, "info", true)
 	elseif kind == "ShowID" then
 		controllers.Interact.ShowID(ctx, data)
 	-- Polizei / Leitstelle

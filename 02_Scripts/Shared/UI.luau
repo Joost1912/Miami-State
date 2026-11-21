@@ -220,9 +220,28 @@ function UI.stat(parent, title, value, accent)
 	return f, v
 end
 
--- Toast-Benachrichtigungen (oben mittig)
+-- Toast-Benachrichtigungen (oben mittig): nur noch Fehler und Warnungen. Bestaetigungen und Infos erscheinen nicht mehr,
+-- ausser der Aufrufer erzwingt sie (force = true: NPC-Dialog, Nachricht, Leitstelle). Hoechstens 2 gleichzeitig, keine Doppelten.
 local toastHolder
-function UI.toast(text, kind)
+local MAX_TOASTS = 2
+function UI.toast(text, kind, force)
+	if not force and kind ~= "error" and kind ~= "warning" then
+		return
+	end
+	if toastHolder and toastHolder.Parent then
+		local shown = {}
+		for _, c in ipairs(toastHolder:GetChildren()) do
+			if c:IsA("Frame") then
+				if c:GetAttribute("ToastText") == text then
+					return
+				end
+				table.insert(shown, c)
+			end
+		end
+		while #shown >= MAX_TOASTS do
+			table.remove(shown, 1):Destroy()
+		end
+	end
 	if not toastHolder or not toastHolder.Parent then
 		local scr = UI.screen("MiamiToasts", 100)
 		-- Prompt 12: Breite passt sich schmalen Bildschirmen an
@@ -232,6 +251,7 @@ function UI.toast(text, kind)
 	end
 	local color = (kind == "error" and T.Danger) or (kind == "success" and T.Success) or (kind == "warning" and T.Warning) or T.Accent
 	local f = UI.new("Frame", { BackgroundColor3 = T.Panel, Size = UDim2.new(1, 0, 0, 46), BackgroundTransparency = 0.05, Parent = toastHolder })
+	f:SetAttribute("ToastText", text)
 	corner(f, 10)
 	stroke(f, color, 1, 0.3)
 	UI.new("Frame", { BorderSizePixel = 0, BackgroundColor3 = color, Size = UDim2.new(0, 4, 1, -16), Position = UDim2.new(0, 8, 0, 8), Parent = f })

@@ -311,7 +311,7 @@ function PC.Message(ctx, data)
 		return
 	end
 	if not data.Muted then
-		ctx.UI.toast("💬 " .. data.Name .. ": " .. (#data.Text > 60 and (data.Text:sub(1, 57) .. "...") or data.Text), "info")
+		ctx.UI.toast("💬 " .. data.Name .. ": " .. (#data.Text > 60 and (data.Text:sub(1, 57) .. "...") or data.Text), "info", true)
 	end
 end
 
