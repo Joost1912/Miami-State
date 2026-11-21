@@ -97,6 +97,13 @@ do
 		for _, b in ipairs(extra.Buildings3 or {}) do
 			table.insert(geo.Buildings, b)
 		end
+		-- Schritt 52: Grundrisse der Stadtverdichtung (generiertes Modul)
+		local denseMod = Shared.Config:FindFirstChild("MapDense")
+		if denseMod then
+			for _, b in ipairs(require(denseMod).Buildings or {}) do
+				table.insert(geo.Buildings, b)
+			end
+		end
 		-- Update 4: keine Gastronomie mehr auf der Karte
 		do
 			local food = {}

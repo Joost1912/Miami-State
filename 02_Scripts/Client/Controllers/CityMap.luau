@@ -23,9 +23,9 @@ local COL = {
 
 -- Farben der grossen Karte (V)
 local ATLAS = {
-	Water = Color3.fromRGB(30, 98, 128), Land = Color3.fromRGB(54, 60, 69), Green = Color3.fromRGB(62, 124, 84),
-	Street = Color3.fromRGB(142, 150, 164), Highway = Color3.fromRGB(236, 182, 88),
-	Building = Color3.fromRGB(76, 84, 98), Tall = Color3.fromRGB(98, 110, 132),
+	Water = Color3.fromRGB(26, 84, 112), Land = Color3.fromRGB(44, 49, 58), Green = Color3.fromRGB(58, 112, 80),
+	Street = Color3.fromRGB(96, 104, 118), Highway = Color3.fromRGB(202, 164, 98),
+	Building = Color3.fromRGB(62, 69, 81), Tall = Color3.fromRGB(74, 83, 98),
 }
 
 -- Geometrie ------------------------------------------------------------------------------------------
@@ -97,7 +97,7 @@ function M.Build(container, s, opts)
 	for _, g in ipairs(G.Green) do
 		local f = rect(container, g[1], g[2], g[3], g[4], g[5], A and A.Green or COL.Green, s, 2)
 		if opts.clean then
-			f.BackgroundTransparency = A and 0.15 or 0.55
+			f.BackgroundTransparency = A and 0.3 or 0.55
 		end
 	end
 	if not opts.clean then -- Update 3: saubere Karte ohne Parkplatzflaechen
@@ -113,7 +113,7 @@ function M.Build(container, s, opts)
 		if not opts.minimal or g[3] * g[4] > 900 then
 			local f = rect(container, g[1], g[2], g[3], g[4], g[5], (g[6] or 0) > 60 and (A and A.Tall or COL.Tall) or (A and A.Building or COL.Building), s, 5)
 			if opts.clean then
-				f.BackgroundTransparency = A and 0.3 or 0.7
+				f.BackgroundTransparency = A and 0.45 or 0.7
 			end
 		end
 	end
@@ -126,9 +126,9 @@ function M.Build(container, s, opts)
 			t.Position = UDim2.fromOffset(p.X, p.Y)
 			t.Size = UDim2.fromOffset(300, 30)
 			t.Font = Enum.Font.GothamBlack
-			t.TextSize = A and 13 or (opts.clean and 18 or 22)
+			t.TextSize = A and 11 or (opts.clean and 18 or 22)
 			t.TextColor3 = opts.clean and Color3.fromRGB(220, 224, 232) or d.Color
-			t.TextTransparency = A and 0.3 or (opts.clean and 0.62 or 0.35)
+			t.TextTransparency = A and 0.5 or (opts.clean and 0.62 or 0.35)
 			t.TextStrokeTransparency = 0.6
 			t.Text = d.Name:upper()
 			t.ZIndex = 6
@@ -462,12 +462,17 @@ local function navTick()
 	end
 end
 
--- Grosse Karte (V): kompaktes Fenster in der Bildschirmmitte, zeigt beim Oeffnen die ganze Stadt. Keine Legende:
--- Hauptorte sind immer mit Symbol + Name markiert, weitere Orte erscheinen stufenweise beim Hineinzoomen.
-local panel, minZoom, lastZoom, viewSize = nil, 1, nil, Vector2.new(600, 500)
+-- Grosse Karte (V): breites Fenster in der Bildschirmmitte, schlichte Markierungen, keine Legende.
+-- Ein Klick auf einen Ort oder die Karte setzt sofort die Markierung mit Route; erneuter Klick auf das Ziel entfernt sie.
+local panel, minZoom, fillZoom, lastZoom, viewSize = nil, 1, 1, nil, Vector2.new(800, 500)
 local markers, counters, districts = {}, {}, {}
+local statusBar, statusText
 local ZOOM_MAX = 6
 local LEVEL1 = { Police = true, Hospital = true, Fire = true, Dealership = true, Port = true }
+local GLYPH = {
+	Police = "P", Hospital = "+", Fire = "F", Bank = "$", Gas = "T", Dealership = "A", Workshop = "R", Port = "H",
+	Jeweler = "J", Guns = "G", Club = "C", Shop = "S", Parking = "P", Jobs = "B", Home = "W", Leisure = "L",
+}
 
 local function levelOf(p, cat)
 	if p[2] == "Geldautomat" then
@@ -493,7 +498,7 @@ local function refreshMarkers()
 			end
 		end
 	end
-	local r = zoom / minZoom
+	local r = zoom / fillZoom
 	local boxes = {}
 	local function free(x0, y0, x1, y1)
 		for _, b in ipairs(boxes) do
@@ -504,29 +509,32 @@ local function refreshMarkers()
 		return true
 	end
 	for _, m in ipairs(markers) do
-		m.Icon.Visible = m.Level == 1 or (m.Level == 2 and r >= 1.5) or (m.Level == 3 and r >= 3.5)
+		m.Icon.Visible = m.Level == 1 or (m.Level == 2 and r >= 1.35) or (m.Level == 3 and r >= 3)
 		if m.Icon.Visible then
 			local h = m.Size / 2 + 1
 			table.insert(boxes, { m.X * zoom - h, m.Y * zoom - h, m.X * zoom + h, m.Y * zoom + h })
 		end
 	end
 	for _, m in ipairs(markers) do
-		local want = m.Label and m.Icon.Visible and (m.Level == 1 or (m.Level == 2 and r >= 2) or (m.Level == 3 and r >= 5))
+		local want = m.Label and m.Icon.Visible and (m.Level == 1 or (m.Level == 2 and r >= 1.7) or (m.Level == 3 and r >= 4.5))
+		m.LabelShown = false
 		if m.Label then
 			m.Label.Visible = false
 		end
 		if want then
 			local x, y, gap = m.X * zoom, m.Y * zoom, m.Size / 2 + 4
-			if free(x + gap, y - 11, x + gap + m.LabelW, y + 11) then
+			if free(x + gap, y - 8, x + gap + m.LabelW, y + 8) then
 				m.Label.AnchorPoint = Vector2.new(0, 0.5)
 				m.Label.Position = UDim2.new(1, 4, 0.5, 0)
-				m.Label.Visible = true
-				table.insert(boxes, { x + gap, y - 11, x + gap + m.LabelW, y + 11 })
-			elseif free(x - gap - m.LabelW, y - 11, x - gap, y + 11) then
+				m.Label.TextXAlignment = Enum.TextXAlignment.Left
+				m.Label.Visible, m.LabelShown = true, true
+				table.insert(boxes, { x + gap, y - 8, x + gap + m.LabelW, y + 8 })
+			elseif free(x - gap - m.LabelW, y - 8, x - gap, y + 8) then
 				m.Label.AnchorPoint = Vector2.new(1, 0.5)
 				m.Label.Position = UDim2.new(0, -4, 0.5, 0)
-				m.Label.Visible = true
-				table.insert(boxes, { x - gap - m.LabelW, y - 11, x - gap, y + 11 })
+				m.Label.TextXAlignment = Enum.TextXAlignment.Right
+				m.Label.Visible, m.LabelShown = true, true
+				table.insert(boxes, { x - gap - m.LabelW, y - 8, x - gap, y + 8 })
 			end
 		end
 	end
@@ -583,49 +591,48 @@ local function setZoom(nz, focus)
 	applyView()
 end
 
--- Fenstergroesse: Seitenverhaeltnis der Karte, passt immer vollstaendig in die Bildschirmmitte
+-- Breites Fenster: fuellt die Bildschirmbreite deutlich mehr aus; Herauszoomen zeigt die ganze Stadt
 local function layout()
 	local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
 	local B = bounds()
-	local ratio = (B.X1 - B.X0) / (B.Z1 - B.Z0)
-	local h = math.min(vp.Y * 0.84, vp.X * 0.86 / ratio)
-	local w = h * ratio
-	panel.Size = UDim2.fromOffset(w + 16, h + 16)
+	local h = math.floor(vp.Y * 0.84)
+	local w = math.floor(math.min(vp.X * 0.86, h * 1.65))
+	panel.Size = UDim2.fromOffset(w + 10, h + 10)
 	viewport.Size = UDim2.fromOffset(w, h)
 	viewSize = Vector2.new(w, h)
-	minZoom = w / ((B.X1 - B.X0) * BASE)
+	fillZoom = w / ((B.X1 - B.X0) * BASE)
+	minZoom = math.min(fillZoom, h / ((B.Z1 - B.Z0) * BASE))
 end
 
-local function showInfo(title, sub, x, z, y)
-	local UI, T = ctxRef.UI, ctxRef.UI.Theme
-	info:ClearAllChildren()
-	info.Visible = true
-	UI.corner(info, 12)
-	UI.stroke(info, Color3.new(1, 1, 1), 1, 0.85)
-	UI.pad(info, 12)
-	UI.list(info, 6)
-	UI.label(info, title, 16, { Font = T.FontBlack })
-	local p = rootPos()
-	local dist = p and (Vector3.new(x, p.Y, z) - p).Magnitude or 0
-	UI.label(info, string.format("%s  ·  %s  ·  %d m", sub, ctxRef.Config.MapData.DistrictAt(x, z), math.floor(dist * 0.28)), 12, { TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 30), TextWrapped = true })
-	local row = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34), Parent = info })
-	UI.list(row, 6, true)
-	local go = UI.button(row, "NAVIGATION", "primary", { Size = UDim2.new(1, -40, 1, 0), TextSize = 12 })
-	go.MouseButton1Click:Connect(function()
-		Nav.SetTarget(x, z, title, y)
-		info.Visible = false
-	end)
-	local close = UI.button(row, "X", "secondary", { Size = UDim2.fromOffset(34, 34), TextSize = 13 })
-	close.MouseButton1Click:Connect(function()
-		info.Visible = false
-	end)
+local function isTarget(x, z)
+	return Nav.Target ~= nil and math.abs(Nav.Target.X - x) < 3 and math.abs(Nav.Target.Z - z) < 3
+end
+
+-- Direktes Markieren: Klick setzt das Ziel, Klick auf das aktuelle Ziel nimmt es wieder weg
+local function markTarget(x, z, label, y)
+	if isTarget(x, z) then
+		Nav.Clear(true)
+	else
+		Nav.SetTarget(x, z, label, y)
+	end
+end
+
+local function updateStatus()
+	if not statusBar then
+		return
+	end
+	statusBar.Visible = Nav.Target ~= nil
+	if Nav.Target then
+		local d = Nav.Distance()
+		statusText.Text = string.format("%s   ·   %s", tostring(Nav.Label or "Wegpunkt"), d and (math.floor(d * 0.28) .. " m") or "")
+	end
 end
 
 local function buildScreen()
 	local UI, T = ctxRef.UI, ctxRef.UI.Theme
 	local D = ctxRef.Config.MapData
 	screen = UI.screen("MiamiCityMap", 25)
-	local dim = UI.new("TextButton", { AutoButtonColor = false, Modal = true, Text = "", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(4, 6, 10), BackgroundTransparency = 0.42, Parent = screen })
+	local dim = UI.new("TextButton", { AutoButtonColor = false, Modal = true, Text = "", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(4, 6, 10), BackgroundTransparency = 0.45, Parent = screen })
 	dim.MouseButton1Click:Connect(function()
 		-- nur ein Klick ausserhalb des Kartenfensters schliesst die Karte
 		local m = UserInputService:GetMouseLocation() - Vector2.new(0, game:GetService("GuiService"):GetGuiInset().Y)
@@ -636,18 +643,16 @@ local function buildScreen()
 		M.Close()
 		ctxRef.Closed("CityMap")
 	end)
-	panel = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(12, 15, 22), Active = true, Parent = screen })
-	UI.corner(panel, 16)
-	UI.stroke(panel, Color3.new(1, 1, 1), 1, 0.8)
-	viewport = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, ClipsDescendants = true, Active = true, Parent = panel })
+	panel = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(13, 16, 22), Active = true, Parent = screen })
+	UI.corner(panel, 12)
+	viewport = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = ATLAS.Water, BorderSizePixel = 0, ClipsDescendants = true, Active = true, Parent = panel })
 	canvas = UI.new("Frame", { BorderSizePixel = 0, Parent = viewport })
 	scaleObj = UI.new("UIScale", { Parent = canvas })
 	M.Build(canvas, BASE, { clean = true, atlas = true })
-	UI.new("UIGradient", { Rotation = 35, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(170, 190, 210)), Parent = canvas })
 	for _, c in ipairs(canvas:GetChildren()) do
 		if c.Name == "DistrictLabel" then
 			table.insert(counters, UI.new("UIScale", { Parent = c }))
-			table.insert(districts, { Label = c, X = c.Position.X.Offset, Y = c.Position.Y.Offset, W = #c.Text * 9.5 })
+			table.insert(districts, { Label = c, X = c.Position.X.Offset, Y = c.Position.Y.Offset, W = #c.Text * 8.5 })
 		end
 	end
 	routeLayer = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 15, Parent = canvas })
@@ -656,23 +661,37 @@ local function buildScreen()
 	for _, p in ipairs(G and G.POI or {}) do
 		local cat = D.Category(p[1])
 		local level = levelOf(p, cat)
-		local size = level == 1 and 30 or (level == 2 and 22 or 18)
+		local size = level == 1 and 22 or (level == 2 and 17 or 13)
 		local pos = M.ToMap(p[3], p[4], BASE)
-		local ic = M.Icon(poiLayer, cat, size, 20 + (3 - level))
-		ic.Position = UDim2.fromOffset(pos.X, pos.Y)
-		ic.Visible = level == 1
+		local ic = UI.new("TextButton", {
+			AutoButtonColor = false, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(pos.X, pos.Y), Size = UDim2.fromOffset(size, size),
+			BackgroundColor3 = cat.Color, Font = Enum.Font.GothamBold, TextSize = math.floor(size * 0.6), TextColor3 = Color3.new(1, 1, 1),
+			Text = GLYPH[cat.Id] or "•", Visible = level == 1, ZIndex = 20 + (3 - level), Parent = poiLayer,
+		})
+		UI.corner(ic, size)
+		UI.stroke(ic, Color3.fromRGB(13, 16, 22), 2, 0.1)
 		table.insert(counters, UI.new("UIScale", { Parent = ic }))
 		local label, labelW
 		if p[2] ~= "Geldautomat" then
 			local short = (tostring(p[2]):gsub("%s*%b()", ""))
-			labelW = #short * (level == 1 and 6.5 or 5.8) + 14
-			label = UI.new("TextLabel", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, 4, 0.5, 0), Size = UDim2.fromOffset(labelW, level == 1 and 21 or 18), BackgroundColor3 = Color3.fromRGB(10, 13, 20), BackgroundTransparency = 0.12, Font = T.FontBold, TextSize = level == 1 and 12 or 11, TextColor3 = Color3.new(1, 1, 1), Text = short, Visible = false, ZIndex = 24, Parent = ic })
-			UI.corner(label, 6)
+			labelW = #short * 6.3 + 6
+			label = UI.new("TextLabel", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, 4, 0.5, 0), Size = UDim2.fromOffset(labelW, 16), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = Color3.new(1, 1, 1), TextStrokeColor3 = Color3.fromRGB(10, 13, 20), TextStrokeTransparency = 0.25, TextXAlignment = Enum.TextXAlignment.Left, Text = short, Visible = false, ZIndex = 24, Parent = ic })
 		end
-		ic.MouseButton1Click:Connect(function()
-			showInfo(p[2], cat.Name, p[3], p[4])
+		local m = { Icon = ic, Label = label, LabelW = labelW, X = pos.X, Y = pos.Y, Level = level, Size = size, LabelShown = false }
+		ic.MouseEnter:Connect(function()
+			if label then
+				label.Visible = true
+			end
 		end)
-		table.insert(markers, { Icon = ic, Label = label, LabelW = labelW, X = pos.X, Y = pos.Y, Level = level, Size = size })
+		ic.MouseLeave:Connect(function()
+			if label then
+				label.Visible = m.LabelShown
+			end
+		end)
+		ic.MouseButton1Click:Connect(function()
+			markTarget(p[3], p[4], (tostring(p[2]):gsub("%s*%b()", "")))
+		end)
+		table.insert(markers, m)
 	end
 	table.sort(markers, function(a, b)
 		return a.Level < b.Level
@@ -680,69 +699,72 @@ local function buildScreen()
 	-- temporaere Orte in der Naehe (Dealer, Snackautomaten) - nur was der Server schickt
 	nearbyLayer = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 21, Parent = canvas })
 	local function drawNearby()
-		M.DrawNearby(nearbyLayer, BASE, 22, 21, function(e, cat)
-			showInfo(e.Name or cat.Name, cat.Name .. " (nur in der Naehe sichtbar)", e.X, e.Z)
+		M.DrawNearby(nearbyLayer, BASE, 18, 21, function(e, cat)
+			markTarget(e.X, e.Z, e.Name or cat.Name)
 		end, 1 / zoom)
 	end
 	drawNearby()
 	M.NearbyChanged.Event:Connect(drawNearby)
 	-- Spielerposition mit Blickrichtung
-	playerDot = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(26, 26), BackgroundColor3 = COL.Route, ZIndex = 30, Parent = canvas })
-	UI.corner(playerDot, 13)
-	UI.stroke(playerDot, Color3.new(1, 1, 1), 2.5, 0)
-	UI.new("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.44), Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 1, Font = T.FontBlack, TextSize = 15, TextColor3 = Color3.fromRGB(8, 24, 36), Text = "▲", ZIndex = 31, Parent = playerDot })
+	playerDot = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(22, 22), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 30, Parent = canvas })
+	UI.corner(playerDot, 11)
+	UI.stroke(playerDot, COL.Route, 3, 0)
+	UI.new("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.44), Size = UDim2.fromOffset(16, 16), BackgroundTransparency = 1, Font = T.FontBlack, TextSize = 12, TextColor3 = Color3.fromRGB(16, 60, 84), Text = "▲", ZIndex = 31, Parent = playerDot })
 	table.insert(counters, UI.new("UIScale", { Parent = playerDot }))
-	local targetIcon = UI.new("TextLabel", { AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(28, 32), BackgroundTransparency = 1, Font = T.FontBlack, TextSize = 26, TextColor3 = COL.Route, TextStrokeTransparency = 0.2, Text = "📍", ZIndex = 29, Visible = false, Parent = canvas })
-	table.insert(counters, UI.new("UIScale", { Parent = targetIcon }))
+	-- Zielmarkierung: heller Ring, legt sich auch um ein angeklicktes Symbol
+	local targetRing = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(32, 32), BackgroundColor3 = COL.Route, BackgroundTransparency = 0.72, Visible = false, ZIndex = 19, Parent = canvas })
+	UI.corner(targetRing, 16)
+	UI.stroke(targetRing, COL.Route, 2.5, 0)
+	table.insert(counters, UI.new("UIScale", { Parent = targetRing }))
 	local function redrawRoute()
-		M.DrawPolyline(routeLayer, Nav.Route, BASE, COL.Route, 9, 15)
-		targetIcon.Visible = Nav.Target ~= nil
+		M.DrawPolyline(routeLayer, Nav.Route, BASE, COL.Route, 7, 15)
+		targetRing.Visible = Nav.Target ~= nil
 		if Nav.Target then
 			local p = M.ToMap(Nav.Target.X, Nav.Target.Z, BASE)
-			targetIcon.Position = UDim2.fromOffset(p.X, p.Y)
+			targetRing.Position = UDim2.fromOffset(p.X, p.Y)
 		end
+		updateStatus()
 	end
 	Nav.Changed.Event:Connect(redrawRoute)
-	redrawRoute()
 
 	-- schlanke Bedienelemente direkt auf der Karte
-	local title = UI.new("TextLabel", { Position = UDim2.fromOffset(18, 18), Size = UDim2.fromOffset(118, 30), BackgroundColor3 = Color3.fromRGB(10, 13, 20), BackgroundTransparency = 0.15, Font = T.FontBlack, TextSize = 12, TextColor3 = T.Text, Text = "MIAMI STATE", ZIndex = 35, Parent = panel })
-	UI.corner(title, 8)
-	local function roundBtn(text, pos, textSize)
-		local b = UI.new("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = pos, Size = UDim2.fromOffset(34, 34), AutoButtonColor = true, BackgroundColor3 = Color3.fromRGB(10, 13, 20), BackgroundTransparency = 0.12, Font = T.FontBold, TextSize = textSize or 18, TextColor3 = T.Text, Text = text, ZIndex = 35, Parent = panel })
-		UI.corner(b, 9)
-		UI.stroke(b, Color3.new(1, 1, 1), 1, 0.85)
+	local BG = Color3.fromRGB(13, 16, 22)
+	local function ctrl(parent, text, pos, size, textSize)
+		local b = UI.new("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = pos, Size = size, AutoButtonColor = true, BackgroundColor3 = BG, BackgroundTransparency = 0.1, Font = Enum.Font.GothamMedium, TextSize = textSize or 17, TextColor3 = T.Text, Text = text, ZIndex = 35, Parent = parent })
+		UI.corner(b, 8)
 		return b
 	end
-	roundBtn("X", UDim2.new(1, -18, 0, 18), 14).MouseButton1Click:Connect(function()
+	ctrl(panel, "X", UDim2.new(1, -15, 0, 15), UDim2.fromOffset(32, 32), 13).MouseButton1Click:Connect(function()
 		M.Close()
 		ctxRef.Closed("CityMap")
 	end)
-	roundBtn("+", UDim2.new(1, -18, 1, -132)).MouseButton1Click:Connect(function()
+	ctrl(panel, "+", UDim2.new(1, -15, 1, -119), UDim2.fromOffset(32, 32)).MouseButton1Click:Connect(function()
 		setZoom(zoom * 1.4)
 	end)
-	roundBtn("−", UDim2.new(1, -18, 1, -94)).MouseButton1Click:Connect(function()
+	ctrl(panel, "−", UDim2.new(1, -15, 1, -83), UDim2.fromOffset(32, 32)).MouseButton1Click:Connect(function()
 		setZoom(zoom / 1.4)
 	end)
-	roundBtn("◎", UDim2.new(1, -18, 1, -52), 17).MouseButton1Click:Connect(function()
+	ctrl(panel, "◎", UDim2.new(1, -15, 1, -47), UDim2.fromOffset(32, 32), 15).MouseButton1Click:Connect(function()
 		local p = rootPos()
 		if p then
-			setZoom(math.max(zoom, minZoom * 2.4))
+			setZoom(math.max(zoom, fillZoom * 2.2))
 			centerOn(p.X, p.Z)
 		end
 	end)
-	local stopNav = UI.button(panel, "NAVIGATION BEENDEN", "danger", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 18), Size = UDim2.fromOffset(180, 30), TextSize = 11, ZIndex = 35 })
-	stopNav.MouseButton1Click:Connect(function()
-		Nav.Clear()
+	-- Ziel-Leiste unten mittig: nur sichtbar, wenn eine Markierung gesetzt ist
+	statusBar = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -15), Size = UDim2.fromOffset(340, 36), BackgroundColor3 = BG, BackgroundTransparency = 0.08, Visible = false, Active = true, ZIndex = 35, Parent = panel })
+	UI.corner(statusBar, 9)
+	local dot = UI.new("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), Size = UDim2.fromOffset(8, 8), BackgroundColor3 = COL.Route, ZIndex = 36, Parent = statusBar })
+	UI.corner(dot, 4)
+	statusText = UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(28, 0), Size = UDim2.new(1, -66, 1, 0), Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "", ZIndex = 36, Parent = statusBar })
+	local clear = UI.new("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0), Size = UDim2.fromOffset(28, 28), AutoButtonColor = true, BackgroundColor3 = Color3.fromRGB(38, 42, 52), Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = T.Text, Text = "X", ZIndex = 36, Parent = statusBar })
+	UI.corner(clear, 7)
+	clear.MouseButton1Click:Connect(function()
+		Nav.Clear(true)
 	end)
-	local function syncNavBtn()
-		stopNav.Visible = Nav.Target ~= nil
-	end
-	Nav.Changed.Event:Connect(syncNavBtn)
-	syncNavBtn()
-	info = UI.new("Frame", { BackgroundColor3 = Color3.fromRGB(12, 15, 22), BackgroundTransparency = 0.04, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 18, 1, -18), Size = UDim2.fromOffset(280, 122), Visible = false, Active = true, ZIndex = 40, Parent = panel })
+	redrawRoute()
 
-	-- Eingabe: Zoom (Mausrad), Ziehen, Klick fuer Wegpunkt
+	-- Eingabe: Zoom (Mausrad), Ziehen, Klick setzt sofort einen Wegpunkt
 	local dragging, dragStart, panStart, moved = false, nil, nil, false
 	viewport.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -772,10 +794,9 @@ local function buildScreen()
 		if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
 			dragging = false
 			if not moved and screen and screen.Enabled then
-				-- Klick ohne Ziehen: Wegpunkt an dieser Stelle
 				local local2 = Vector2.new(input.Position.X, input.Position.Y) - viewport.AbsolutePosition - pan
 				local B = bounds()
-				showInfo("Markierung", "Eigener Wegpunkt", local2.X / (BASE * zoom) + B.X0, local2.Y / (BASE * zoom) + B.Z0)
+				Nav.SetTarget(local2.X / (BASE * zoom) + B.X0, local2.Y / (BASE * zoom) + B.Z0, "Wegpunkt")
 			end
 		end
 	end)
@@ -802,12 +823,17 @@ function M.Open(ctx)
 		buildScreen()
 	end
 	screen.Enabled = true
-	info.Visible = false
-	-- immer mit der ganzen Stadt beginnen
+	-- startet breit und auf den Spieler zentriert; Herauszoomen zeigt die ganze Stadt
 	layout()
-	zoom, pan, lastZoom = minZoom, Vector2.zero, nil
+	zoom, pan, lastZoom = fillZoom, Vector2.zero, nil
 	applyView()
-	renderConn = RunService.RenderStepped:Connect(function()
+	local start = rootPos()
+	if start then
+		centerOn(start.X, start.Z)
+	end
+	updateStatus()
+	local statusClock = 0
+	renderConn = RunService.RenderStepped:Connect(function(dt)
 		local c = Players.LocalPlayer.Character
 		local r = c and c:FindFirstChild("HumanoidRootPart")
 		if r then
@@ -815,6 +841,11 @@ function M.Open(ctx)
 			playerDot.Position = UDim2.fromOffset(p.X, p.Y)
 			local look = Workspace.CurrentCamera.CFrame.LookVector
 			playerDot.Rotation = math.deg(math.atan2(look.X, -look.Z))
+		end
+		statusClock += dt
+		if statusClock > 0.5 then
+			statusClock = 0
+			updateStatus()
 		end
 	end)
 end

@@ -100,7 +100,7 @@ Crime.Dealers = {
 	MinSpotDistance = 600, -- Abstand zwischen aktiven Dealern
 	Catalog = "Dealer",
 	-- Standorte: Hinterhoefe der Ladenzeilen (Muellcontainer der Stadtueberarbeitung) + feste Zusatzpunkte
-	ExtraSpots = { Vector3.new(-252, 1.6, 1124), Vector3.new(-505, 1.6, 640), Vector3.new(-2410, 1.6, -1200) },
+	ExtraSpots = { Vector3.new(-930, 1.6, 700), Vector3.new(-620, 1.6, 700), Vector3.new(-40, 1.6, 700) },
 }
 
 -- Hehler: Ankaufpreise je Beute stehen in Config.Items (Feld Value). Cut = Abschlag des Hehlers.

@@ -124,12 +124,16 @@ local function dataOf(p)
 end
 local function updateWindows(t)
 	local frac = curveAt(t)
-	for _, p in ipairs(CollectionService:GetTagged("NightWindow")) do
+	for n, p in ipairs(CollectionService:GetTagged("NightWindow")) do
 		local d = dataOf(p)
 		local on = d.O < frac * d.F
 		if on ~= d.On then
 			d.On = on
 			p.Transparency = on and d.B or 1
+		end
+		-- viele Einzelfenster: Abgleich auf mehrere Frames verteilen
+		if n % 3000 == 0 then
+			task.wait()
 		end
 	end
 end

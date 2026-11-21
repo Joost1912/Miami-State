@@ -22,8 +22,8 @@ Weather.Fog = {
 -- Anteil beleuchteter Fenster je Uhrzeit (0..1). Fenster schalten nacheinander (nicht alle gleichzeitig).
 Weather.Windows = {
 	Curve = {
-		{ T = 0.0, F = 0.32 }, { T = 2.0, F = 0.2 }, { T = 4.5, F = 0.12 }, { T = 6.0, F = 0.08 }, { T = 7.0, F = 0.0 },
-		{ T = 17.2, F = 0.0 }, { T = 18.2, F = 0.18 }, { T = 19.5, F = 0.5 }, { T = 21.0, F = 0.62 }, { T = 23.0, F = 0.48 },
+		{ T = 0.0, F = 0.32 }, { T = 2.0, F = 0.2 }, { T = 4.5, F = 0.12 }, { T = 6.0, F = 0.1 }, { T = 8.0, F = 0.05 },
+		{ T = 16.5, F = 0.05 }, { T = 18.2, F = 0.24 }, { T = 19.5, F = 0.55 }, { T = 21.0, F = 0.68 }, { T = 23.0, F = 0.5 },
 		{ T = 24.0, F = 0.32 },
 	},
 	UpdateEvery = 8, -- Sekunden zwischen zwei Abgleichen (nur geaenderte Fenster werden angefasst)
