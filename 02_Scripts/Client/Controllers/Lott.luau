@@ -149,6 +149,77 @@ function LT.Offer(ctx, data)
 	UI().button(list, "Abbrechen", "secondary").MouseButton1Click:Connect(doClose)
 end
 
+-- Update 3: Stations-Menue (Terminal, Taste F): freie Roller waehlen und ausleihen bzw. eigenen Roller zurueckgeben
+function LT.Station(ctx, data)
+	ctxRef = ctx
+	closeModal()
+	modalGui = UI().screen("MiamiLottModal", 25)
+	local _, content, doClose = UI().window(modalGui, "LOTT · " .. tostring(data.Name), UDim2.fromOffset(400, 460), function()
+		modalGui = nil
+	end)
+	local list = UI().scroll(content, { ScrollBarThickness = 3 })
+	UI().list(list, 6)
+	UI().label(list, string.format("🛴  %d von %d Plaetzen belegt", #data.Scooters, data.Docks or 0), 16, { Font = T().FontBlack, TextColor3 = MINT })
+	row(list, "Preis", money(data.Price) .. " / angefangene Minute", MINT)
+	if data.Rental then
+		UI().label(list, "Deine Miete: " .. data.Rental.Id .. "  ·  bisher " .. money(data.Rental.Paid), 13, { Font = T().FontBold, TextColor3 = T().Text })
+		if data.CanReturn then
+			local b = UI().button(list, "Roller hier zurueckgeben", "primary", { BackgroundColor3 = MINT, TextColor3 = Color3.fromRGB(10, 20, 18) })
+			b.MouseButton1Click:Connect(function()
+				if ctxRef.Request("Lott.End").ok then
+					doClose()
+				end
+			end)
+		else
+			UI().label(list, "Zum Zurueckgeben den Roller hier an die Station fahren (freier Platz noetig).", 12, { TextColor3 = T().Warning, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0) })
+		end
+		UI().button(list, "Schliessen", "secondary").MouseButton1Click:Connect(doClose)
+		return
+	end
+	if #data.Scooters == 0 then
+		UI().label(list, "Gerade kein Roller frei - in der LOTT-App siehst du die naechste Station.", 13, { TextColor3 = T().Warning, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0) })
+		UI().button(list, "Schliessen", "secondary").MouseButton1Click:Connect(doClose)
+		return
+	end
+	local method = (data.Bank or 0) >= data.Price and "Bank" or "Cash"
+	local pay = UI().new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34), Parent = list })
+	UI().list(pay, 6, true)
+	local btns = {}
+	local function paint()
+		for k, b in pairs(btns) do
+			b.BackgroundColor3 = k == method and MINT or T().Panel2
+			b.TextColor3 = k == method and Color3.fromRGB(10, 20, 18) or T().Text
+		end
+	end
+	for _, k in ipairs({ "Bank", "Cash" }) do
+		local b = UI().button(pay, (k == "Bank" and "Bank  " or "Bar  ") .. money(data[k] or 0), "secondary", { Size = UDim2.new(0.5, -3, 1, 0), TextSize = 13 })
+		btns[k] = b
+		b.MouseButton1Click:Connect(function()
+			method = k
+			paint()
+		end)
+	end
+	paint()
+	local busy = false
+	for _, s in ipairs(data.Scooters) do
+		local b = UI().button(list, string.format("Platz %d  ·  %s  ·  ausleihen", s.Dock, s.Id), "secondary", { Size = UDim2.new(1, 0, 0, 36), TextSize = 13 })
+		b.MouseButton1Click:Connect(function()
+			if busy then
+				return
+			end
+			busy = true
+			local res = ctxRef.Request("Lott.Rent", { Id = s.Id, Method = method })
+			busy = false
+			if res.ok then
+				doClose()
+			end
+		end)
+	end
+	for _, r in ipairs(data.Rules or {}) do
+		UI().label(list, "•  " .. r, 11, { TextColor3 = T().Muted, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0) })
+	end
+end
+
 local function endRental(after)
 	local res = ctxRef.Request("Lott.End")
 	if res.ok and after then

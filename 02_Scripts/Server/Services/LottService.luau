@@ -51,6 +51,7 @@ local function setAvailable(m, on, renter)
 	end
 	local pr = chassisOf(m) and chassisOf(m):FindFirstChild("LottPrompt")
 	if pr then
+		pr.Enabled = not on -- Update 3: ausleihen an der Station (F), am Roller nur noch "Miete verwalten"
 		pr.ActionText = on and "Mieten (50 $/Min)" or "Miete verwalten"
 		pr.ObjectText = m:GetAttribute("ScooterId") .. (on and "  ·  verfuegbar" or "  ·  vermietet")
 	end
@@ -92,6 +93,113 @@ local function park(m)
 	end)
 end
 
+-- Update 3: feste Stationen ---------------------------------------------------------------------------------------
+local stations = {} -- [StationId] = { Model, Name, Docks = { [i] = Part }, Terminal }
+
+local function stationPos(st)
+	return st.Terminal and st.Terminal.Position or st.Model:GetPivot().Position
+end
+
+local function dockTaken(stId, i, except)
+	for _, m in pairs(scooters) do
+		if m ~= except and m:GetAttribute("Station") == stId and m:GetAttribute("Dock") == i and m:GetAttribute("Docked") then
+			return true
+		end
+	end
+	return false
+end
+
+local function freeDock(stId, except)
+	local st = stations[stId]
+	if not st then
+		return nil
+	end
+	for i = 1, #st.Docks do
+		if st.Docks[i] and not dockTaken(stId, i, except) then
+			return i
+		end
+	end
+	return nil
+end
+
+-- naechste Station (optional nur mit freiem Platz) im Umkreis
+local function nearestStation(pos, range, needFree, except)
+	local best, bd
+	for id, st in pairs(stations) do
+		local d = (stationPos(st) - pos).Magnitude
+		if d <= (range or math.huge) and (not bd or d < bd) and (not needFree or freeDock(id, except)) then
+			best, bd = id, d
+		end
+	end
+	return best, bd
+end
+
+-- Roller auf einen Stellplatz setzen (verankert, ausgerichtet)
+local function dockScooter(m, stId, i)
+	local st = stations[stId]
+	local dock = st and st.Docks[i]
+	local ch = chassisOf(m)
+	if not dock or not ch then
+		return false
+	end
+	pcall(function()
+		ch:SetNetworkOwner(nil)
+	end)
+	ch.Anchored = true
+	m:PivotTo(dock.CFrame)
+	for _, p in ipairs(m:GetDescendants()) do
+		if p:IsA("BasePart") then
+			p.AssemblyLinearVelocity = Vector3.zero
+			p.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+	m:SetAttribute("Station", stId)
+	m:SetAttribute("Dock", i)
+	m:SetAttribute("Docked", true)
+	return true
+end
+
+-- Roller zurueck an eine Station (Heimat-Platz, sonst naechster freier Platz)
+local function returnHome(m)
+	local home, idx = m:GetAttribute("Station"), m:GetAttribute("Dock")
+	if home and idx and stations[home] and not dockTaken(home, idx, m) then
+		return dockScooter(m, home, idx)
+	end
+	local ch = chassisOf(m)
+	local stId = nearestStation(ch and ch.Position or Vector3.zero, nil, true, m)
+	if stId then
+		return dockScooter(m, stId, freeDock(stId, m))
+	end
+	return false
+end
+
+function L.StationOffer(player, stId)
+	local st = stations[stId]
+	if not st then
+		return nil
+	end
+	local list = {}
+	for i = 1, #st.Docks do
+		for _, m in pairs(scooters) do
+			if m:GetAttribute("Station") == stId and m:GetAttribute("Dock") == i and m:GetAttribute("Docked") and m:GetAttribute("Available") == true then
+				table.insert(list, { Id = m:GetAttribute("ScooterId"), Dock = i })
+			end
+		end
+	end
+	local d = S.DataService.Get(player)
+	local r = rentals[player]
+	local canReturn = false
+	if r and r.Model then
+		local ch = chassisOf(r.Model)
+		canReturn = ch ~= nil and (ch.Position - stationPos(st)).Magnitude <= Cfg.ReturnRange and freeDock(stId, r.Model) ~= nil
+	end
+	return {
+		Station = stId, Name = st.Name, Scooters = list, Docks = #st.Docks, Price = Cfg.PricePerMinute, Rules = Cfg.Rules,
+		Cash = d and d.Money.Cash or 0, Bank = d and d.Money.Bank or 0,
+		Rental = r and { Id = r.Id, Minutes = r.Minutes, Paid = r.Paid, Start = r.Start } or nil, CanReturn = canReturn,
+	}
+end
+
 local function charge(player, r)
 	-- naechste angefangene Minute abbuchen (bevorzugte Zahlart, sonst die andere)
 	local d = S.DataService.Get(player)
@@ -113,7 +221,7 @@ local function charge(player, r)
 	return false
 end
 
-local function finish(player, reason)
+local function finish(player, reason, stationId)
 	local r = rentals[player]
 	if not r then
 		return nil
@@ -121,12 +229,22 @@ local function finish(player, reason)
 	rentals[player] = nil -- zuerst austragen: keine zweite Abrechnung moeglich
 	local m = r.Model
 	local seat = m and m:FindFirstChild("DriverSeat")
-	if seat and seat.Occupant then
-		seat.Occupant.Sit = false
+	local occ = seat and seat.Occupant
+	if occ then
+		local w = seat:FindFirstChild("SeatWeld")
+		if w then
+			w:Destroy()
+		end
+		occ.Sit = false
 	end
 	if m and m.Parent then
 		setAvailable(m, true)
-		park(m)
+		-- Update 3: Roller steht danach immer an einer Station (Rueckgabe-Station oder zurueckgefuehrt)
+		if not (stationId and dockScooter(m, stationId, freeDock(stationId, m) or 0)) then
+			if not returnHome(m) then
+				park(m)
+			end
+		end
 	end
 	player:SetAttribute("LottRental", nil)
 	local duration = os.time() - r.Start
@@ -159,8 +277,10 @@ function L.Rent(player, id, method)
 		return false, "Dieser Roller ist bereits vermietet"
 	end
 	local root, ch = rpRoot(player), chassisOf(m)
-	if not root or not ch or (root.Position - ch.Position).Magnitude > Cfg.RentRange then
-		return false, "Du musst direkt am Roller stehen"
+	local stH = stations[m:GetAttribute("Station")]
+	local atStation = root and stH and m:GetAttribute("Docked") and (root.Position - stationPos(stH)).Magnitude <= Cfg.StationRange
+	if not root or not ch or ((root.Position - ch.Position).Magnitude > Cfg.RentRange and not atStation) then
+		return false, "Du musst an der Station oder direkt am Roller stehen"
 	end
 	if player:GetAttribute("Cuffed") or player:GetAttribute("Jailed") or player:GetAttribute("Injury") == "Unconscious" then
 		return false, "Nicht moeglich"
@@ -169,9 +289,11 @@ function L.Rent(player, id, method)
 	-- Sperre setzen, bevor gebucht wird (zweite Anfrage im selben Moment scheitert an Available/rentals)
 	rentals[player] = r
 	setAvailable(m, false, player)
+	m:SetAttribute("Docked", false)
 	if not charge(player, r) then
 		rentals[player] = nil
 		setAvailable(m, true)
+		m:SetAttribute("Docked", true)
 		return false, "Nicht genug Geld fuer die erste Minute (" .. S.Format.money(Cfg.PricePerMinute) .. ")"
 	end
 	ch.Anchored = false
@@ -195,10 +317,17 @@ function L.Rent(player, id, method)
 end
 
 function L.End(player)
-	if not rentals[player] then
+	local r = rentals[player]
+	if not r then
 		return false, "Keine aktive Miete"
 	end
-	local e = finish(player, "Beendet")
+	local ch = chassisOf(r.Model)
+	local stId = ch and nearestStation(ch.Position, Cfg.ReturnRange, true, r.Model)
+	if not stId then
+		local near, dist = nearestStation(ch and ch.Position or Vector3.zero, nil, true, r.Model)
+		return false, string.format("Rueckgabe nur an einer LOTT-Station%s", near and string.format(" - naechste: %s (%d m)", stations[near].Name, math.floor(dist * 0.28)) or "")
+	end
+	local e = finish(player, "Beendet", stId)
 	return true, string.format("Miete beendet: %d angefangene Minute(n), gesamt %s", e.Minutes, S.Format.money(e.Cost))
 end
 
@@ -314,6 +443,15 @@ L.Actions = {
 	["Lott.End"] = function(player)
 		return L.End(player)
 	end,
+	["Lott.Station"] = function(player, p)
+		local id = tbl(p).Station
+		local st = stations[id]
+		local root = rpRoot(player)
+		if not st or not root or (root.Position - stationPos(st)).Magnitude > Cfg.StationRange + 4 then
+			return false, "Keine Station in der Naehe"
+		end
+		return true, nil, L.StationOffer(player, id)
+	end,
 }
 
 function L.Start()
@@ -326,6 +464,39 @@ function L.Start()
 		setupScooter(m)
 	end
 	folder.ChildAdded:Connect(setupScooter)
+	-- Update 3: Stationen erfassen, eingeparkte Roller verankern, Terminal-Interaktion (F)
+	local function addStation(stM)
+		local id = stM:GetAttribute("StationId")
+		if not id or stations[id] then
+			return
+		end
+		local docks = {}
+		local df = stM:FindFirstChild("Docks")
+		for _, d in ipairs(df and df:GetChildren() or {}) do
+			if d:GetAttribute("Index") then
+				docks[d:GetAttribute("Index")] = d
+			end
+		end
+		stations[id] = { Model = stM, Name = stM:GetAttribute("StationName") or id, Docks = docks, Terminal = stM:FindFirstChild("Terminal") }
+	end
+	for _, stM in ipairs(CollectionService:GetTagged("LottStation")) do
+		addStation(stM)
+	end
+	CollectionService:GetInstanceAddedSignal("LottStation"):Connect(addStation)
+	for _, m in pairs(scooters) do
+		local stId, i = m:GetAttribute("Station"), m:GetAttribute("Dock")
+		if stId and i and stations[stId] then
+			dockScooter(m, stId, i)
+		end
+	end
+	S.InteractionService.Register("LottStation", function(player, inst)
+		local stM = inst:FindFirstAncestorWhichIsA("Model")
+		local id = stM and stM:GetAttribute("StationId")
+		local offer = id and L.StationOffer(player, id)
+		if offer then
+			S.Push(player, "LottStation", offer)
+		end
+	end)
 	-- Prompts des Fahrzeugsystems koennen spaeter entstehen -> Zustand nachziehen
 	task.delay(3, function()
 		for _, m in pairs(scooters) do

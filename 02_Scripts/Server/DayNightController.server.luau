@@ -5,15 +5,16 @@
 -- Leistung: Uhrzeit 4x/s, Lichtstimmung alle 2 s (nur kleine Lerp-Rechnung), Teile nur beim Tag/Nacht-Wechsel.
 local Lighting = game:GetService("Lighting")
 local CollectionService = game:GetService("CollectionService")
+local Weather = require(game:GetService("ReplicatedStorage"):WaitForChild("MiamiShared"):WaitForChild("Config"):WaitForChild("Weather"))
 
 local MINUTES_PER_DAY = 24 -- Echtzeit-Minuten fuer einen kompletten Spieltag
 local START_TIME = 17.0 -- Spielstart kurz vor Sonnenuntergang
 local NIGHT_FROM, NIGHT_TO = 18.6, 6.2
 
-local WINDOW_ON = 0.05
 local isNight = nil
 
 local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+local BASE_DENSITY = atmo and atmo.Density or 0.26
 local cc = Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
 local bloom = Lighting:FindFirstChildOfClass("BloomEffect")
 local rgb = Color3.fromRGB
@@ -57,9 +58,13 @@ local function applyMood(t)
 	Lighting.OutdoorAmbient = lerp(a.Ambient, b.Ambient, k)
 	Lighting.ExposureCompensation = lerp(a.Exposure, b.Exposure, k)
 	if atmo then
-		atmo.Color = lerp(a.AtmoColor, b.AtmoColor, k)
-		atmo.Decay = lerp(a.AtmoDecay, b.AtmoDecay, k)
-		atmo.Haze = lerp(a.Haze, b.Haze, k)
+		-- Update 3: Nebelanteil (0..1) weich ueber die Tagesstimmung legen
+		local fog = Lighting:GetAttribute("Fog") or 0
+		local F = Weather.Fog
+		atmo.Color = lerp(a.AtmoColor, b.AtmoColor, k):Lerp(F.FogColor, fog * 0.6)
+		atmo.Decay = lerp(a.AtmoDecay, b.AtmoDecay, k):Lerp(F.FogColor, fog * 0.4)
+		atmo.Haze = lerp(a.Haze, b.Haze, k) + fog * F.MaxHazeAdd
+		atmo.Density = BASE_DENSITY + fog * F.MaxDensityAdd
 	end
 	if cc then
 		cc.TintColor = lerp(a.Tint, b.Tint, k)
@@ -71,9 +76,6 @@ end
 
 local function setNight(night)
 	isNight = night
-	for _, p in ipairs(CollectionService:GetTagged("NightWindow")) do
-		p.Transparency = night and WINDOW_ON or 1
-	end
 	for _, p in ipairs(CollectionService:GetTagged("StreetLamp")) do
 		p.Material = night and Enum.Material.Neon or Enum.Material.SmoothPlastic
 		for _, l in ipairs(p:GetChildren()) do
@@ -89,10 +91,106 @@ local function setNight(night)
 end
 
 Lighting.ClockTime = START_TIME
+
+-- Update 3: dynamische Fensterbeleuchtung ------------------------------------------------------------------------
+-- Jedes Fenster hat eine feste Zufallszahl ("wer wohnt hier, wann ist Licht an"), jedes Gebaeude einen eigenen Faktor.
+-- Ein Fenster leuchtet, wenn seine Zahl unter dem Anteil der Uhrzeit (Weather.Windows.Curve) liegt -> Fenster gehen
+-- nacheinander an und aus, bleiben dazwischen stabil. Nur geaenderte Fenster werden angefasst; keine Lichtquellen.
+local WIN = Weather.Windows
+local rng = Random.new()
+local winData = setmetatable({}, { __mode = "k" }) -- [part] = { O, B, On }
+local bldFactor = {}
+local function curveAt(t)
+	local c = WIN.Curve
+	for i = 1, #c - 1 do
+		if t >= c[i].T and t <= c[i + 1].T then
+			local k = (t - c[i].T) / math.max(1e-3, c[i + 1].T - c[i].T)
+			return c[i].F + (c[i + 1].F - c[i].F) * k
+		end
+	end
+	return 0
+end
+local function dataOf(p)
+	local d = winData[p]
+	if not d then
+		local m = p:FindFirstAncestorWhichIsA("Model") or p.Parent
+		if m and not bldFactor[m] then
+			bldFactor[m] = rng:NextNumber(0.55, 1.35)
+		end
+		d = { O = rng:NextNumber(), B = rng:NextNumber(WIN.Brightness[1], WIN.Brightness[2]), F = m and bldFactor[m] or 1, On = nil }
+		winData[p] = d
+	end
+	return d
+end
+local function updateWindows(t)
+	local frac = curveAt(t)
+	for _, p in ipairs(CollectionService:GetTagged("NightWindow")) do
+		local d = dataOf(p)
+		local on = d.O < frac * d.F
+		if on ~= d.On then
+			d.On = on
+			p.Transparency = on and d.B or 1
+		end
+	end
+end
+local function reshuffle()
+	for _, p in ipairs(CollectionService:GetTagged("NightWindow")) do
+		if rng:NextNumber() < WIN.ReshuffleShare then
+			dataOf(p).O = rng:NextNumber()
+		end
+	end
+end
+
+-- Update 3: gelegentlicher Nebel (weiche Uebergaenge, Admin kann per Lighting-Attribut "FogForce" erzwingen) -----
+local FOG = Weather.Fog
+local fogTarget, fogUntil, nextFogCheck = 0, 0, os.clock() + 30
+local function pickLevel()
+	local total = 0
+	for _, l in ipairs(FOG.Levels) do
+		total += l.Weight
+	end
+	local r = rng:NextNumber() * total
+	for _, l in ipairs(FOG.Levels) do
+		r -= l.Weight
+		if r <= 0 then
+			return l.Level
+		end
+	end
+	return FOG.Levels[1].Level
+end
+local function fogStep(dt, t)
+	local forced = Lighting:GetAttribute("FogForce")
+	local now = os.clock()
+	if forced ~= nil then
+		fogTarget = forced
+	elseif FOG.Enabled then
+		if fogTarget > 0 and now >= fogUntil then
+			fogTarget = 0
+			nextFogCheck = now + FOG.CheckEvery
+		elseif fogTarget == 0 and now >= nextFogCheck then
+			nextFogCheck = now + FOG.CheckEvery
+			local night = t >= 18 or t < 7
+			if rng:NextNumber() < (night and FOG.ChanceNight or FOG.ChanceDay) then
+				fogTarget = pickLevel()
+				fogUntil = now + rng:NextInteger(FOG.Duration[1], FOG.Duration[2])
+			end
+		end
+	else
+		fogTarget = 0
+	end
+	local cur = Lighting:GetAttribute("Fog") or 0
+	local step = dt / FOG.FadeSeconds
+	if math.abs(fogTarget - cur) > 1e-3 then
+		cur = cur + math.clamp(fogTarget - cur, -step, step)
+		Lighting:SetAttribute("Fog", math.floor(cur * 1000 + 0.5) / 1000)
+	end
+end
+Lighting:SetAttribute("Fog", 0)
+local winAcc, shuffleAcc = 99, 0
 -- Prompt 10: spaeter erzeugte Fenster (Wohnungs-Panoramen) sofort an Tag/Nacht anpassen
 CollectionService:GetInstanceAddedSignal("NightWindow"):Connect(function(p)
-	if isNight ~= nil and p:IsA("BasePart") then
-		p.Transparency = isNight and WINDOW_ON or 1
+	if p:IsA("BasePart") then
+		p.Transparency = 1 -- der Fenster-Abgleich schaltet es passend zur Uhrzeit
 	end
 end)
 local last = os.clock()
@@ -109,10 +207,21 @@ while true do
 	if t < before then
 		Lighting:SetAttribute("GameDay", ((Lighting:GetAttribute("GameDay") or 4) + 1) % 7)
 	end
+	fogStep(dt, t)
 	moodAcc += dt
 	if moodAcc >= 2 then
 		moodAcc = 0
 		applyMood(t)
+	end
+	winAcc += dt
+	shuffleAcc += dt
+	if winAcc >= WIN.UpdateEvery then
+		winAcc = 0
+		updateWindows(t)
+	end
+	if shuffleAcc >= WIN.ReshuffleEvery then
+		shuffleAcc = 0
+		reshuffle()
 	end
 	local night = (t >= NIGHT_FROM) or (t < NIGHT_TO)
 	if night ~= isNight then

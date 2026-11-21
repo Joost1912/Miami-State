@@ -492,6 +492,19 @@ function MedicalService.Respawn(player)
 	return true, string.format("Du wurdest in der Notaufnahme versorgt - Kosten $%d", paid)
 end
 
+-- Update 3: Admin-Wiederbelebung (nur ueber AdminService, der die Berechtigung prueft)
+function MedicalService.AdminRevive(player)
+	stopCarry(player)
+	loaded[player] = nil
+	player:SetAttribute("Loaded", nil)
+	local h = hum(player)
+	if h then
+		h.Health = h.MaxHealth
+	end
+	setState(player, stateFor(h and h.MaxHealth or 100), "Admin")
+	return true
+end
+
 -- Patient: Notruf aus der Bewusstlosigkeit
 function MedicalService.CallHelp(player)
 	if player:GetAttribute("Injury") ~= "Unconscious" then

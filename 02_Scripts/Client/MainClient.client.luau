@@ -97,6 +97,18 @@ do
 		for _, b in ipairs(extra.Buildings3 or {}) do
 			table.insert(geo.Buildings, b)
 		end
+		-- Update 3: ausgeduennte Haeuser nicht mehr zeichnen
+		if extra.RemoveBuildings then
+			for i = #geo.Buildings, 1, -1 do
+				local b = geo.Buildings[i]
+				for _, r in ipairs(extra.RemoveBuildings) do
+					if math.abs(b[1] - r[1]) < 3 and math.abs(b[2] - r[2]) < 3 then
+						table.remove(geo.Buildings, i)
+						break
+					end
+				end
+			end
+		end
 		ctx.MapExtraApplied = true
 	end
 end
@@ -209,6 +221,9 @@ Push.OnClientEvent:Connect(function(kind, data)
 		controllers.Street.Armory(ctx, data)
 	elseif kind == "Stamina" then
 		controllers.Street.Stamina(ctx, data)
+	-- Update 3: Admin-Menue (nur fuer Admins, vom Server freigegeben)
+	elseif kind == "AdminReady" then
+		controllers.Admin.Ready(ctx, data)
 	-- Prompt 10: Autohaus/Garage/Tuning, Immobilien, Aktivitaeten
 	elseif kind == "OpenVehicles" then
 		ctx.Open("Vehicles", data)
@@ -243,6 +258,8 @@ Push.OnClientEvent:Connect(function(kind, data)
 		controllers.Lott.Manage(ctx, data)
 	elseif kind == "LottState" then
 		controllers.Lott.State(ctx, data)
+	elseif kind == "LottStation" then
+		controllers.Lott.Station(ctx, data)
 	end
 end)
 
@@ -292,6 +309,8 @@ task.spawn(controllers.FireTools.Start, ctx)
 controllers.WeaponHud.Start(ctx)
 task.spawn(controllers.Crime.Start, ctx)
 controllers.Street.Start(ctx) -- Prompt 15: Taste F (Schlag), Sprint/Ausdauer, Automat, Waffenschrank
+controllers.ItemWheel.Start(ctx) -- Update 3: Item-Wheel (TAB)
+controllers.Admin.Start(ctx) -- Update 3: Admin-Menue (F6), nur nach Freigabe durch den Server
 controllers.Activity.Start(ctx)
 controllers.Work.Start(ctx)
 controllers.PhoneComms.Start(ctx) -- Prompt 12
