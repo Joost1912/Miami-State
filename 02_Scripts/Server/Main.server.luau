@@ -944,6 +944,18 @@ if game:GetService("RunService"):IsStudio() then
 		local d = S.DataService.Get(p)
 		return game:GetService("HttpService"):JSONEncode({ Created = d.Character.Created, Id = d.Character.Id, Name = d.Character.FirstName .. " " .. d.Character.LastName, Look = d.Character.Appearance, LastPos = d.Character.LastPosition, Wardrobe = d.Wardrobe.Current, Seq = d.Meta.SaveSeq, Version = d.Version, Entered = S.LoginService.IsEntered(p), InLobby = p:GetAttribute("InLobby") })
 	end
+	-- Nach einem Testlauf: nur Abklingzeit und Sterne zuruecksetzen, Verlauf bleibt erhalten
+	function C.CrimeCooldownClear(capDelta)
+		local p = Players:GetPlayers()[1]
+		S.DataService.Mutate(p, "Test", function(d)
+			d.Crime.Cooldowns.Bank = nil
+			d.Crime.CapEarned = math.max(0, (d.Crime.CapEarned or 0) - (capDelta or 0))
+			d.Crime.BlackMoney = 0
+			d.Record.WantedLevel, d.Record.WantedUntil, d.Record.Wanted, d.Record.WantedReason, d.Record.WantedRemaining = 0, 0, false, "", 0
+		end)
+		S.WantedService.PushState(p)
+		return "ok"
+	end
 	function C.CrimeWipe()
 		local p = Players:GetPlayers()[1]
 		S.DataService.Mutate(p, "Test", function(d)

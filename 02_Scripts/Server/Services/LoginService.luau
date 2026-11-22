@@ -275,6 +275,9 @@ local function sample(player)
 	if hum.FloorMaterial == Enum.Material.Air and not hum.SeatPart then
 		return -- springt/faellt
 	end
+	if S.CrimeService and S.CrimeService.InVault(player) then
+		return -- nicht im verschliessbaren Tresorraum einloggen
+	end
 	local p = root.Position
 	local _, ry = root.CFrame:ToOrientation()
 	lastPos[player] = { X = math.floor(p.X * 10) / 10, Y = math.floor(p.Y * 10) / 10, Z = math.floor(p.Z * 10) / 10, R = math.floor(ry * 100) / 100, T = os.time() }

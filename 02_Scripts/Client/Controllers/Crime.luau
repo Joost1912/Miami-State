@@ -322,6 +322,68 @@ function C.Fence(ctx, data)
 	render(data)
 end
 
+-- Raub-HUD: solange man am Tatort ist und der Alarm laeuft, rote Bildschirmraender und eine Karte mit Beutestand
+function C.StartHeistHUD(ctx, folder)
+	local UI, T = ctx.UI, ctx.UI.Theme
+	local RED = Color3.fromRGB(226, 40, 48)
+	local gui = UI.screen("MiamiHeistHUD", 6)
+	gui.IgnoreGuiInset = true
+	local edges = UI.new("Frame", { Name = "AlarmEdges", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, Parent = gui })
+	local grads = {}
+	for _, e in ipairs({
+		{ UDim2.fromScale(0, 0), UDim2.fromScale(1, 0.1), 90 },
+		{ UDim2.fromScale(0, 0.9), UDim2.fromScale(1, 0.1), -90 },
+		{ UDim2.fromScale(0, 0), UDim2.fromScale(0.07, 1), 0 },
+		{ UDim2.fromScale(0.93, 0), UDim2.fromScale(0.07, 1), 180 },
+	}) do
+		local f = UI.new("Frame", { BorderSizePixel = 0, BackgroundColor3 = RED, Position = e[1], Size = e[2], Parent = edges })
+		table.insert(grads, UI.new("UIGradient", { Rotation = e[3], Parent = f }))
+	end
+	local card = UI.new("Frame", { Name = "HeistCard", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, -212), Size = UDim2.fromOffset(252, 66), BackgroundColor3 = Color3.fromRGB(16, 18, 24), BackgroundTransparency = 0.08, Visible = false, Parent = gui })
+	UI.corner(card, 8)
+	UI.new("Frame", { BorderSizePixel = 0, BackgroundColor3 = RED, Size = UDim2.new(0, 3, 1, 0), Parent = card })
+	local title = UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(14, 7), Size = UDim2.new(1, -24, 0, 16), Font = T.FontBlack, TextSize = 13, TextColor3 = Color3.fromRGB(255, 96, 100), TextXAlignment = Enum.TextXAlignment.Left, Text = "Alarm aktiviert", Parent = card })
+	local sub = UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(14, 24), Size = UDim2.new(1, -24, 0, 15), Font = T.Font, TextSize = 12, TextColor3 = Color3.fromRGB(226, 228, 234), TextXAlignment = Enum.TextXAlignment.Left, Text = "Die Polizei wurde gerufen", Parent = card })
+	local info = UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(14, 42), Size = UDim2.new(1, -24, 0, 15), Font = T.FontBold, TextSize = 12, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left, Text = "", Parent = card })
+	local clock = 0
+	game:GetService("RunService").Heartbeat:Connect(function(dt)
+		clock += dt
+		local r = Players.LocalPlayer.Character and Players.LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local active
+		if r then
+			for _, z in ipairs(CollectionService:GetTagged("HeistZone")) do
+				local id = z:GetAttribute("HeistId")
+				local st = id and folder:FindFirstChild(id)
+				if st and st:GetAttribute("Alarm") and z:IsDescendantOf(workspace) then
+					local rel = z.CFrame:PointToObjectSpace(r.Position)
+					local h = z.Size / 2 + Vector3.new(id == "Bank" and 60 or 16, 12, id == "Bank" and 60 or 16)
+					if math.abs(rel.X) <= h.X and math.abs(rel.Y) <= h.Y and math.abs(rel.Z) <= h.Z then
+						active = st
+						break
+					end
+				end
+			end
+		end
+		edges.Visible, card.Visible = active ~= nil, active ~= nil
+		if not active then
+			return
+		end
+		local pulse = 0.76 + math.sin(clock * 3.5) * 0.08
+		local seq = NumberSequence.new({ NumberSequenceKeypoint.new(0, pulse), NumberSequenceKeypoint.new(0.55, 0.95), NumberSequenceKeypoint.new(1, 1) })
+		for _, g in ipairs(grads) do
+			g.Transparency = seq
+		end
+		local state = active:GetAttribute("State")
+		if active.Name == "Bank" and state == "Fuse" then
+			info.Text = string.format("Sprengung in %d s", math.max(0, (active:GetAttribute("FuseAt") or 0) - os.time()))
+		elseif active.Name == "Bank" and state == "Open" and not active:GetAttribute("GateOpen") then
+			info.Text = "Gitter aufbrechen  ·  Beute " .. (active:GetAttribute("LootTaken") or 0) .. " / " .. (active:GetAttribute("LootTotal") or 0)
+		else
+			info.Text = "Beute " .. (active:GetAttribute("LootTaken") or 0) .. " / " .. (active:GetAttribute("LootTotal") or 0)
+		end
+	end)
+end
+
 function C.Start(ctx)
 	ctxRef = ctx
 	local UI, T = ctx.UI, ctx.UI.Theme
@@ -377,6 +439,7 @@ function C.Start(ctx)
 			hook(f)
 		end
 		folder.ChildAdded:Connect(hook)
+		task.spawn(C.StartHeistHUD, ctx, folder)
 	end
 	Players.LocalPlayer:GetAttributeChangedSignal("OnDuty"):Connect(function()
 		if not isCop() then

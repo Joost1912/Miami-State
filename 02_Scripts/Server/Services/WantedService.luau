@@ -142,7 +142,7 @@ function WantedService.Crime(player, crimeId, reason)
 	local new = math.min(Crime.MaxWantedLevel, cur + add)
 	write(player, new, duration(new), reason or crimeId)
 	if cur == 0 then
-		S.Push(player, "Notify", { Text = string.format("Du wirst gesucht: %d Stern%s", new, new == 1 and "" or "e"), Kind = "error" })
+		S.Push(player, "Notify", { Text = string.format("Du wirst gesucht: %d Stern%s", new, new == 1 and "" or "e"), Kind = "warning" })
 	end
 	return new
 end

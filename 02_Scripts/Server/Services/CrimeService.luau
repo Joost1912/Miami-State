@@ -145,6 +145,22 @@ local function enableTake(case, on)
 	end
 end
 
+-- Beutestand fuer das Raub-HUD
+local function publishJewel()
+	local total, taken = 0, 0
+	for _, it in ipairs(CollectionService:GetTagged("JewelItem")) do
+		if it:IsDescendantOf(workspace) then
+			total += 1
+			if it:GetAttribute("Taken") then
+				taken += 1
+			end
+		end
+	end
+	local st = status("Jeweler")
+	st:SetAttribute("LootTotal", total)
+	st:SetAttribute("LootTaken", taken)
+end
+
 function CrimeService.ResetCase(case)
 	S.DestructionService.Repair(case)
 	for _, it in ipairs(itemsOf(case)) do
@@ -152,6 +168,7 @@ function CrimeService.ResetCase(case)
 	end
 	enableTake(case, false)
 	case:SetAttribute("ResetAt", 0)
+	publishJewel()
 end
 
 local function jewelCanStrike(player, case)
@@ -182,8 +199,8 @@ local function jewelBroken(player, case)
 	st:SetAttribute("State", "Active")
 	st:SetAttribute("CallId", jeweler.CallId or 0)
 	st:SetAttribute("Since", os.time())
-	task.delay(90, function()
-		if os.time() - jeweler.BrokenAt >= 89 then
+	task.delay(180, function()
+		if os.time() - jeweler.BrokenAt >= 179 then
 			st:SetAttribute("Alarm", false)
 			st:SetAttribute("State", "Ready")
 		end
@@ -235,6 +252,7 @@ local function takeJewel(player, item)
 		S.WantedService.Raise(player, Crime.Stars.Jeweler, "Juwelierueberfall")
 	end
 	ledger(player, "Beute", def.Value or 0, def.Name)
+	publishJewel()
 	S.Push(player, "Notify", { Text = def.Name .. " eingesteckt (Wert ca. $" .. (def.Value or 0) .. ")", Kind = "warning" })
 	S.Log("Jewel", player, nil, def.Name)
 end
@@ -279,10 +297,33 @@ local function setLoot(p, on)
 	p.Transparency = on and (p:GetAttribute("OrigTransp") or 0) or 1
 	local pr = p:FindFirstChild("InteractPrompt")
 	if pr then
-		pr.Enabled = on and bank.State == "Open"
+		pr.Enabled = on and bank.State == "Open" and (not p:GetAttribute("BehindGate") or bank.GateOpen == true)
 	end
 end
 
+-- Schwenkt ein Modell um seine Scharnierkante (fuer alle sichtbar, serverseitig)
+local swingToken = setmetatable({}, { __mode = "k" })
+local function swing(model, closed, hingeX, degrees, open, seconds)
+	local token = {}
+	swingToken[model] = token
+	task.spawn(function()
+		local hinge = closed * CFrame.new(hingeX, 0, 0)
+		local rel = hinge:ToObjectSpace(closed)
+		local steps = math.max(1, math.floor(seconds * 20))
+		for i = 1, steps do
+			if swingToken[model] ~= token then
+				return
+			end
+			local a = i / steps
+			a = 1 - (1 - a) ^ 2
+			local deg = open and degrees * a or degrees * (1 - a)
+			model:PivotTo(hinge * CFrame.Angles(0, math.rad(deg), 0) * rel)
+			task.wait(0.05)
+		end
+	end)
+end
+
+local vaultClosed, vaultSign
 local function setVaultDoor(open)
 	local v = bankModel()
 	local door = v and v:FindFirstChild("VaultDoor", true)
@@ -291,17 +332,68 @@ local function setVaultDoor(open)
 	end
 	for _, d in ipairs(door:IsA("Model") and door:GetDescendants() or { door }) do
 		if d:IsA("BasePart") then
-			if d:GetAttribute("OrigTransp") == nil then
-				d:SetAttribute("OrigTransp", d.Transparency)
-			end
-			d.Transparency = open and 1 or d:GetAttribute("OrigTransp")
 			d.CanCollide = not open
 		end
+	end
+	vaultClosed = vaultClosed or door:GetPivot()
+	local hingeX = -2.55
+	if not vaultSign then
+		-- Tuer schwenkt in den Tresorraum hinein
+		local zone = bankZone()
+		local hinge = vaultClosed * CFrame.new(hingeX, 0, 0)
+		local rel = hinge:ToObjectSpace(vaultClosed)
+		local plus = (hinge * CFrame.Angles(0, math.rad(95), 0) * rel).Position
+		local minus = (hinge * CFrame.Angles(0, math.rad(-95), 0) * rel).Position
+		vaultSign = (not zone or (plus - zone.Position).Magnitude < (minus - zone.Position).Magnitude) and 1 or -1
+	end
+	swing(door, vaultClosed, hingeX, 95 * vaultSign, open, open and 1.4 or 0.1)
+end
+
+-- Gitterkaefig im Tresorraum
+local gateClosed
+local function gateModel()
+	for _, g in ipairs(CollectionService:GetTagged("BankCageGate")) do
+		if g:IsDescendantOf(workspace) then
+			return g
+		end
+	end
+end
+
+local function setGate(open)
+	bank.GateOpen = open
+	local g = gateModel()
+	if not g then
+		bank.GateOpen = true -- ohne Kaefig ist die Beute direkt erreichbar
+		return
+	end
+	gateClosed = gateClosed or g:GetPivot()
+	for _, d in ipairs(g:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name ~= "CageLock" then
+			d.CanCollide = not open
+		end
+	end
+	swing(g, gateClosed, -g:GetAttribute("HalfWidth"), -100, open, open and 0.9 or 0.1)
+	local lock = g:FindFirstChild("CageLock", true)
+	local pr = lock and lock:FindFirstChild("InteractPrompt")
+	if pr then
+		pr.Enabled = not open and bank.State == "Open"
 	end
 end
 
 local function publishBank()
 	local st = status("Bank")
+	local total, taken = 0, 0
+	for _, p in ipairs(CollectionService:GetTagged("BankLoot")) do
+		if p:IsDescendantOf(workspace) then
+			total += 1
+			if p:GetAttribute("Taken") then
+				taken += 1
+			end
+		end
+	end
+	st:SetAttribute("LootTotal", total)
+	st:SetAttribute("LootTaken", taken)
+	st:SetAttribute("GateOpen", bank.GateOpen == true)
 	st:SetAttribute("State", bank.State)
 	st:SetAttribute("Alarm", bank.State == "Fuse" or bank.State == "Open")
 	st:SetAttribute("CallId", bank.CallId or 0)
@@ -316,7 +408,21 @@ end
 
 local function resetBank()
 	bank.State, bank.Crew, bank.CallId, bank.FuseAt = "Ready", {}, nil, nil
+	-- niemand wird im Tresor eingesperrt: Spieler im Raum kommen vor die Tuer
+	local zone, v = bankZone(), bankModel()
+	local door = v and v:FindFirstChild("VaultDoor", true)
+	if zone and door then
+		local closed = vaultClosed or door:GetPivot()
+		local dir = (closed.Position - zone.Position) * Vector3.new(1, 0, 1)
+		local out = closed.Position + dir.Unit * 6
+		for _, p in ipairs(Players:GetPlayers()) do
+			if inZone(p, zone, 0) and p.Character then
+				p.Character:PivotTo(CFrame.new(out.X, closed.Position.Y, out.Z))
+			end
+		end
+	end
 	setVaultDoor(false)
+	setGate(false)
 	for _, p in ipairs(lootSpots()) do
 		p:SetAttribute("Taken", false)
 		setLoot(p, true)
@@ -366,17 +472,52 @@ local function plantBomb(player, inst)
 	publishBank()
 	S.Push(player, "Notify", { Text = string.format("Sprengsatz scharf - %d Sekunden! Abstand halten.", Crime.Bank.FuseSeconds), Kind = "warning" })
 	S.Log("Heist", player, nil, "Bank: Sprengsatz angebracht")
-	-- Zuendung
+	-- Zuendung: sichtbarer Sprengsatz an der Tuer mit Countdown
 	local beep = Instance.new("Sound")
 	beep.SoundId = "rbxasset://sounds/electronicpingshort.wav"
 	beep.Volume = 0.8
 	beep.Parent = inst
+	local charge = Instance.new("Part")
+	charge.Name = "VaultCharge"
+	charge.Anchored, charge.CanCollide, charge.CanQuery, charge.CanTouch = true, false, false, false
+	charge.Size = Vector3.new(1.8, 1.2, 0.5)
+	charge.Color = Color3.fromRGB(44, 46, 50)
+	charge.Material = Enum.Material.Metal
+	charge.CFrame = inst.CFrame
+	charge.Parent = workspace
+	local led = Instance.new("Part")
+	led.Name = "ChargeLed"
+	led.Anchored, led.CanCollide, led.CanQuery, led.CanTouch = true, false, false, false
+	led.Size = Vector3.new(0.3, 0.3, 0.56)
+	led.Material = Enum.Material.Neon
+	led.Color = Color3.fromRGB(255, 40, 40)
+	led.CFrame = inst.CFrame * CFrame.new(0.55, 0.3, 0)
+	led.Parent = charge
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(70, 30)
+	bb.StudsOffset = Vector3.new(0, 1.6, 0)
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 40
+	bb.Parent = charge
+	local count = Instance.new("TextLabel")
+	count.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+	count.BackgroundTransparency = 0.15
+	count.Size = UDim2.fromScale(1, 1)
+	count.Font = Enum.Font.GothamBlack
+	count.TextSize = 18
+	count.TextColor3 = Color3.fromRGB(255, 70, 70)
+	count.Parent = bb
 	for i = Crime.Bank.FuseSeconds, 1, -1 do
 		inst:SetAttribute("Fuse", i)
+		count.Text = string.format("0:%02d", i)
+		led.Transparency = 0
 		beep:Play()
-		task.wait(1)
+		task.wait(0.5)
+		led.Transparency = 0.8
+		task.wait(0.5)
 	end
 	beep:Destroy()
+	charge:Destroy()
 	inst:SetAttribute("Fuse", nil)
 	local ex = Instance.new("Explosion")
 	ex.Position = inst.Position
@@ -394,6 +535,7 @@ local function plantBomb(player, inst)
 	end
 	setVaultDoor(true)
 	bank.State = "Open"
+	setGate(false) -- Kaefig bleibt zu, bis er aufgebrochen wird
 	for _, p in ipairs(lootSpots()) do
 		setLoot(p, not p:GetAttribute("Taken"))
 	end
@@ -418,14 +560,49 @@ local function plantBomb(player, inst)
 					pr.Enabled = false
 				end
 			end
+			local g = gateModel()
+			local lock = g and g:FindFirstChild("CageLock", true)
+			local lp = lock and lock:FindFirstChild("InteractPrompt")
+			if lp then
+				lp.Enabled = false
+			end
 			publishBank()
 		end
 	end)
 end
 
+-- Gitter im Tresor aufbrechen (E halten)
+local function breakGate(player, inst)
+	if bank.State ~= "Open" or bank.GateOpen then
+		return
+	end
+	local ok, why = CrimeService.Eligible(player)
+	if not ok then
+		return S.Push(player, "Notify", { Text = why, Kind = "error" })
+	end
+	local r = root(player)
+	if not r or (r.Position - inst.Position).Magnitude > 12 then
+		return
+	end
+	if not bank.Crew[player] then
+		bank.Crew[player] = true
+		S.WantedService.Raise(player, Crime.Stars.Bank, "Bankueberfall")
+	end
+	S.DestructionService.PlaySound(inst, Crime.Sounds.Punch, 1, 0.7)
+	setGate(true)
+	for _, p in ipairs(lootSpots()) do
+		setLoot(p, not p:GetAttribute("Taken"))
+	end
+	publishBank()
+	S.Log("Heist", player, nil, "Bank: Gitter aufgebrochen")
+end
+
 local function takeBankLoot(player, spot)
 	if bank.State ~= "Open" then
 		return S.Push(player, "Notify", { Text = "Der Tresor ist verschlossen", Kind = "error" })
+	end
+	if spot:GetAttribute("BehindGate") and not bank.GateOpen then
+		return S.Push(player, "Notify", { Text = "Das Gitter ist noch verschlossen", Kind = "error" })
 	end
 	if spot:GetAttribute("Taken") then
 		return S.Push(player, "Notify", { Text = "Schon leer", Kind = "error" })
@@ -451,8 +628,8 @@ local function takeBankLoot(player, spot)
 	if not bank.Crew[player] then
 		bank.Crew[player] = true
 		S.WantedService.Raise(player, Crime.Stars.Bank, "Bankueberfall")
-		publishBank()
 	end
+	publishBank()
 	if kind == "Cash" then
 		local amount = math.floor(rng:NextInteger(Crime.Bank.CashStack[1], Crime.Bank.CashStack[2]) / 10) * 10
 		local got, where = S.WantedService.AddIllegalIncome(player, amount, "Banktresor (Bargeld)")
@@ -599,6 +776,11 @@ function CrimeService.IsCrew(player)
 	return bank.Crew[player] == true and (bank.State == "Fuse" or bank.State == "Open") and inZone(player, bankZone(), 10)
 end
 
+-- Im Tresorraum wird keine Login-Position gespeichert (die Tuer kann beim naechsten Betreten zu sein)
+function CrimeService.InVault(player)
+	return inZone(player, bankZone(), 1)
+end
+
 function CrimeService.OnArrest(player)
 	bank.Crew[player] = nil
 	publishBank()
@@ -662,7 +844,9 @@ function CrimeService.Start()
 		end
 	end
 	resetBank()
+	publishJewel()
 	S.InteractionService.Register("JewelTake", takeJewel)
+	S.InteractionService.Register("BankGate", breakGate)
 	S.InteractionService.Register("BankPlant", plantBomb)
 	S.InteractionService.Register("BankLoot", takeBankLoot)
 	S.InteractionService.Register("Fence", function(player)
