@@ -110,8 +110,8 @@ return function()
 	add("Jeweler", "Miami Gold Jewelers", 510, 20)
 	add("Dealership", "Sawgrass Motors", -780, 500)
 	add("Port", "Port Meridian", -470, 930)
-	add("Gas", "Tankstelle Bay Fuel", 305, 780)
-	add("Gas", "Tankstelle Port", 618, 805)
+	add("Gas", "Tankstelle South Beach", 1570, 270)
+	add("Gas", "Tankstelle Port", 618, 700)
 	add("Leisure", "South Beach", 1990, 0)
 	local CAT = { Tuning = "Workshop", WorkDepot = "Jobs", JobCenter = "Jobs", Property = "Home", Garage = "Parking" }
 	for _, i in ipairs(CollectionService:GetTagged("Interactable")) do
