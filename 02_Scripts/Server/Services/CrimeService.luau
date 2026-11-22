@@ -502,7 +502,7 @@ function CrimeService.Fence(player, itemId)
 		return false, "Bitte kurz warten"
 	end
 	lastAction[player] = os.clock()
-	if not S.InteractionService.NearestOfType(player, "Fence", Crime.Fence.Range) then
+	if not S.InteractionService.NearestOfType(player, "Fence", Crime.Fence.Range) and not (S.DealerService and S.DealerService.IsNear(player, 32)) then
 		return false, "Kein Hehler in der Naehe"
 	end
 	local d = S.DataService.Get(player)

@@ -145,6 +145,20 @@ function DealerService.Positions()
 	return list
 end
 
+-- Der Dealer nimmt auch Beute an (Abrechnung bleibt in CrimeService.Fence)
+function DealerService.IsNear(player, range)
+	local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not r then
+		return false
+	end
+	for _, a in pairs(active) do
+		if a.Model and a.Model.PrimaryPart and (a.Model.PrimaryPart.Position - r.Position).Magnitude <= range then
+			return true
+		end
+	end
+	return false
+end
+
 -- fuer Tests: Dealer direkt neben einen Spieler setzen
 function DealerService._near(player)
 	local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart")

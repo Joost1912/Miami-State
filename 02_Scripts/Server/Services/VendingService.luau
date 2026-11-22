@@ -139,7 +139,80 @@ local function stock(m)
 	m:SetAttribute("Products", table.concat(chosen, ","))
 end
 
+-- Aufgebrochen: die Produkte fallen aus dem Automaten auf den Boden und werden dort mit E aufgehoben
+local drops = {} -- [Boden-Teil] = Fach
+local function clearDrops(m)
+	for part, slot in pairs(drops) do
+		if slot:IsDescendantOf(m) then
+			drops[part] = nil
+			part:Destroy()
+		end
+	end
+end
+
+local function dropFolder()
+	local f = workspace:FindFirstChild("VendingDrops")
+	if not f then
+		f = Instance.new("Folder")
+		f.Name = "VendingDrops"
+		f.Parent = workspace
+	end
+	return f
+end
+
+local function spawnDrops(m)
+	local TweenService = game:GetService("TweenService")
+	local pivot = m:GetPivot()
+	local front, right = pivot.LookVector, pivot.RightVector
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore = { m, dropFolder() } -- Produkte landen auf dem Boden, nicht auf Spielern
+	for _, pl in ipairs(game:GetService("Players"):GetPlayers()) do
+		if pl.Character then
+			table.insert(ignore, pl.Character)
+		end
+	end
+	rp.FilterDescendantsInstances = ignore
+	for _, slot in ipairs(slots(m)) do
+		local id = slot:GetAttribute("ItemId")
+		local src = slot:FindFirstChild("Product")
+		if id and src and not slot:GetAttribute("Taken") then
+			local part = src:Clone()
+			for _, c in ipairs(slot:GetChildren()) do
+				if c.Name == "Product" then
+					c:Destroy()
+				end
+			end
+			part.Name = "VendingDrop"
+			part.Size *= 1.15
+			part.CFrame = slot.CFrame
+			part.CanQuery = true
+			part.Parent = dropFolder()
+			local at = pivot.Position + front * rng:NextNumber(3.2, 5.4) + right * rng:NextNumber(-2.6, 2.6)
+			local hit = workspace:Raycast(at + Vector3.new(0, 4, 0), Vector3.new(0, -14, 0), rp)
+			local y = (hit and hit.Position.Y or (pivot.Position.Y - 3.6)) + math.min(part.Size.Y, part.Size.Z) / 2
+			local yaw = CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0)
+			local rest = part.Shape == Enum.PartType.Cylinder and yaw or (yaw * CFrame.Angles(math.rad(90), 0, 0))
+			local target = CFrame.new(at.X, y, at.Z) * rest
+			drops[part] = slot
+			TweenService:Create(part, TweenInfo.new(0.55, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out), { CFrame = target }):Play()
+			task.delay(0.5, function()
+				if part.Parent then
+					part:SetAttribute("InteractType", "VendingTake")
+					part:SetAttribute("InteractText", "Aufheben")
+					part:SetAttribute("ObjectText", Items.Defs[id].Name)
+					part:SetAttribute("Range", 7)
+					part:SetAttribute("HoldDuration", 0.6)
+					CollectionService:AddTag(part, "Interactable")
+				end
+			end)
+			task.wait(0.14)
+		end
+	end
+end
+
 function VendingService.Reset(m)
+	clearDrops(m)
 	S.DestructionService.Repair(m)
 	setLight(m, true)
 	stock(m)
@@ -260,12 +333,7 @@ end
 local function onBroken(player, m)
 	setLight(m, false)
 	m:SetAttribute("ResetAt", os.time() + CFG.ResetSeconds)
-	for _, s in ipairs(slots(m)) do
-		local pr = s:FindFirstChild("InteractPrompt")
-		if pr then
-			pr.Enabled = s:GetAttribute("ItemId") ~= nil and not s:GetAttribute("Taken")
-		end
-	end
+	task.spawn(spawnDrops, m)
 	S.WantedService.Crime(player, "Vending", "Automat aufgebrochen")
 	S.CrimeService.Alert("Vending:" .. m:GetFullName(), CFG.CallCategory, CFG.CallName, m:GetPivot().Position,
 		"Ein Essensautomat wird gerade aufgebrochen", CFG.AlertCooldown)
@@ -277,7 +345,15 @@ local function onBroken(player, m)
 	end)
 end
 
-local function takeProduct(player, slot)
+local function takeProduct(player, inst)
+	local slot = drops[inst]
+	if not slot then
+		return -- Produkte liegen nach dem Aufbrechen auf dem Boden; bereits aufgehoben
+	end
+	local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not r or (r.Position - inst.Position).Magnitude > 12 then
+		return
+	end
 	local m = slot:FindFirstAncestorWhichIsA("Model")
 	while m and m:GetAttribute("DKind") ~= "Vending" do
 		m = m.Parent and m.Parent:FindFirstAncestorWhichIsA("Model")
@@ -293,19 +369,16 @@ local function takeProduct(player, slot)
 	if not can then
 		return S.Push(player, "Notify", { Text = err, Kind = "error" })
 	end
-	fillSlot(slot, nil) -- Fach sofort leeren (kein doppeltes Entnehmen)
-	slot:SetAttribute("ItemId", id)
+	-- sofort austragen (kein doppeltes Aufheben), bei vollem Inventar bleibt das Produkt liegen
+	drops[inst] = nil
 	slot:SetAttribute("Taken", true)
 	local added = S.InventoryService.Add(player, id, 1, "Automat (aufgebrochen)")
 	if not added then
-		fillSlot(slot, id)
-		local pr = slot:FindFirstChild("InteractPrompt")
-		if pr then
-			pr.Enabled = true
-		end
+		drops[inst] = slot
+		slot:SetAttribute("Taken", false)
 		return S.Push(player, "Notify", { Text = "Kein Platz im Inventar", Kind = "error" })
 	end
-	S.Push(player, "Notify", { Text = Items.Defs[id].Name .. " genommen", Kind = "warning" })
+	inst:Destroy()
 end
 
 -- Positionen fuer Kartenmarker in der Naehe

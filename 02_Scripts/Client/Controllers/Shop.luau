@@ -236,12 +236,199 @@ local function renderOutfits(body)
 	end
 end
 
+-- Dealer: Liste mit Suche links, Details rechts. Kauf ueber Shop.Buy, Verkauf ueber den bestehenden Hehler (Crime.Fence).
+local WEAPON_CLASS = { Handgun = "Pistole", SMG = "Maschinenpistole", Shotgun = "Schrotflinte", Rifle = "Gewehr" }
+local function renderDealer(content)
+	local UI, T, F = ctxRef.UI, ctxRef.UI.Theme, ctxRef.Format
+	local accent = shop.Color or T.Accent
+	local ROW, ROW_ON = Color3.fromRGB(30, 33, 41), accent:Lerp(Color3.fromRGB(30, 33, 41), 0.45)
+	local OWNED = Color3.fromRGB(34, 96, 62)
+	state.Mode = state.Mode or "Buy"
+	state.Search = state.Search or ""
+	state.Count = state.Count or 1
+	local function text(parent, value, size, color, font, props)
+		local l = UI.new("TextLabel", { BackgroundTransparency = 1, Text = value, TextSize = size, TextColor3 = color or T.Text, Font = font or T.Font, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Parent = parent })
+		for k, v in pairs(props or {}) do
+			l[k] = v
+		end
+		return l
+	end
+	local left = UI.new("Frame", { Name = "DealerList", BackgroundTransparency = 1, Size = UDim2.new(0.42, -6, 1, 0), Parent = content })
+	local right = UI.new("Frame", { Name = "DealerDetail", BackgroundColor3 = Color3.fromRGB(24, 27, 34), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0.58, -6, 1, 0), Parent = content })
+	UI.corner(right, 8)
+	UI.pad(right, 16)
+	-- Kaufen / Verkaufen
+	local modes = UI.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 32), Parent = left })
+	UI.list(modes, 6, true)
+	for _, d in ipairs({ { "Buy", "KAUFEN" }, { "Sell", "VERKAUFEN" } }) do
+		local on = state.Mode == d[1]
+		local b = on and colorButton(modes, d[2], accent, { Size = UDim2.new(0.5, -3, 1, 0), TextSize = 12, TextColor3 = Color3.new(1, 1, 1) })
+			or UI.button(modes, d[2], "secondary", { Size = UDim2.new(0.5, -3, 1, 0), TextSize = 12 })
+		b.Name = "Mode_" .. d[1]
+		b.MouseButton1Click:Connect(function()
+			if state.Mode ~= d[1] then
+				state.Mode, state.Sel, state.Count = d[1], nil, 1
+				if d[1] == "Sell" then
+					local r = ctxRef.Request("Crime.FenceOffer", nil, true)
+					state.Offer = r.ok and r.data or { Items = {} }
+				end
+				S.Render()
+			end
+		end)
+	end
+	local search = UI.new("TextBox", { Name = "Search", Position = UDim2.fromOffset(0, 40), Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = ROW, ClearTextOnFocus = false, PlaceholderText = "Suchen ...", PlaceholderColor3 = T.Muted, Text = state.Search, TextColor3 = T.Text, Font = T.Font, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, Parent = left })
+	UI.corner(search, 6)
+	UI.new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), Parent = search })
+	local list = UI.new("ScrollingFrame", { Name = "Rows", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 80), Size = UDim2.new(1, 0, 1, -80), ScrollBarThickness = 4, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), Parent = left })
+	UI.list(list, 4)
+
+	local function entries()
+		local out = {}
+		if state.Mode == "Buy" then
+			for _, e in ipairs(shop.Items) do
+				local def = defOf(e.Id)
+				if def then
+					table.insert(out, { Id = e.Id, Name = def.Name, Def = def, Entry = e, Price = e.Price, Owned = e.Locked == "Bereits gekauft" })
+				end
+			end
+		else
+			for _, it in ipairs((state.Offer or {}).Items or {}) do
+				table.insert(out, { Id = it.Id, Name = it.Name, Def = ctxRef.Config.Items.Defs[it.Id], Offer = it, Price = it.Net })
+			end
+		end
+		return out
+	end
+
+	local function drawDetail(e)
+		right:ClearAllChildren()
+		UI.corner(right, 8)
+		UI.pad(right, 16)
+		if not e then
+			text(right, state.Mode == "Buy" and "Wähle links einen Artikel." or "Keine Beute dabei.", 14, T.Muted, T.Font, { Size = UDim2.new(1, 0, 0, 24) })
+			return
+		end
+		local def = e.Def
+		local art = UI.new("TextLabel", { Name = "Art", Size = UDim2.new(1, 0, 0, 104), BackgroundColor3 = Color3.fromRGB(16, 18, 24), Text = CAT_ICON[def.Category] or "💰", TextSize = 50, Font = T.FontBold, Parent = right })
+		UI.corner(art, 6)
+		text(right, def.Name, 21, T.Text, T.FontBlack, { Position = UDim2.fromOffset(0, 114), Size = UDim2.new(1, 0, 0, 26) })
+		text(right, def.Desc or "", 12, T.Muted, T.Font, { Position = UDim2.fromOffset(0, 142), Size = UDim2.new(1, 0, 0, 34), TextWrapped = true, TextTruncate = Enum.TextTruncate.None, TextYAlignment = Enum.TextYAlignment.Top })
+		local stats = {}
+		if def.Weapon then
+			local ammo = ctxRef.Config.Items.Defs[def.Weapon.Ammo]
+			stats = { { "Typ", WEAPON_CLASS[def.Weapon.Class] or def.Weapon.Class }, { "Magazin", tostring(def.Weapon.Mag) }, { "Munition", ammo and ammo.Name or "-" } }
+		elseif e.Offer then
+			stats = { { "Im Besitz", tostring(e.Offer.Count) }, { "Marktwert", F.money(e.Offer.Value) }, { "Du bekommst", F.money(e.Offer.Net) } }
+		else
+			local have = ((ctxRef.Profile.Inventory or {}).Items or {})[e.Id] or 0
+			stats = { { "Packung", (e.Entry.Pack or 1) .. " Stk." }, { "Im Besitz", tostring(have) } }
+		end
+		local box = UI.new("Frame", { Name = "Stats", Position = UDim2.fromOffset(0, 182), Size = UDim2.new(1, 0, 0, #stats * 25 + 12), BackgroundColor3 = Color3.fromRGB(16, 18, 24), Parent = right })
+		UI.corner(box, 6)
+		for i, st in ipairs(stats) do
+			local y = 6 + (i - 1) * 25
+			text(box, st[1], 13, T.Muted, T.Font, { Position = UDim2.fromOffset(12, y), Size = UDim2.new(0.45, -12, 0, 25) })
+			text(box, st[2], 13, T.Text, T.FontBold, { Position = UDim2.new(0.45, 0, 0, y), Size = UDim2.new(0.55, -12, 0, 25), TextXAlignment = Enum.TextXAlignment.Right })
+		end
+		local foot = UI.new("Frame", { Name = "Actions", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 76), Parent = right })
+		if state.Mode == "Buy" then
+			local stackOne = def.Stack == 1
+			local count = stackOne and 1 or state.Count
+			text(foot, F.money(e.Price * count), 22, T.Success, T.FontBlack, { Size = UDim2.new(0.6, 0, 0, 30) })
+			if not stackOne then
+				local c = UI.button(foot, count .. "x", "secondary", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(52, 28), TextSize = 12 })
+				c.MouseButton1Click:Connect(function()
+					state.Count = state.Count % 5 + 1
+					drawDetail(e)
+				end)
+			end
+			local locked = e.Entry.Locked
+			local buy = colorButton(foot, locked and tostring(locked) or "KAUFEN  ·  NUR BAR", locked and Color3.fromRGB(70, 74, 84) or accent, { Name = "BuySelected", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 38), TextColor3 = Color3.new(1, 1, 1), TextSize = 14 })
+			if not locked then
+				buy.MouseButton1Click:Connect(function()
+					local res = ctxRef.Request("Shop.Buy", { ShopId = shop.ShopId, ItemId = e.Id, Count = count, Method = "Cash", TxId = ctxRef.TxId() })
+					if res.ok then
+						refresh()
+					end
+				end)
+			end
+		else
+			text(foot, F.money(e.Offer.Net * e.Offer.Count), 22, T.Success, T.FontBlack, { Size = UDim2.new(1, 0, 0, 30) })
+			local function sell(id)
+				if ctxRef.Request("Crime.Fence", id and { ItemId = id } or {}).ok then
+					local r = ctxRef.Request("Crime.FenceOffer", nil, true)
+					state.Offer = r.ok and r.data or { Items = {} }
+					state.Sel = nil
+					S.Render()
+				end
+			end
+			local one = colorButton(foot, "VERKAUFEN", accent, { Name = "SellSelected", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(0.5, -3, 0, 38), TextColor3 = Color3.new(1, 1, 1), TextSize = 13 })
+			one.MouseButton1Click:Connect(function()
+				sell(e.Id)
+			end)
+			local all = UI.button(foot, "ALLES", "secondary", { Name = "SellAll", AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1), Size = UDim2.new(0.5, -3, 0, 38), TextSize = 13 })
+			all.MouseButton1Click:Connect(function()
+				sell(nil)
+			end)
+		end
+	end
+
+	local function drawList()
+		for _, c in ipairs(list:GetChildren()) do
+			if c:IsA("GuiButton") then
+				c:Destroy()
+			end
+		end
+		local q = string.lower(state.Search)
+		local first, selected
+		for i, e in ipairs(entries()) do
+			if q == "" or string.find(string.lower(e.Name), q, 1, true) then
+				first = first or e
+				local on = state.Sel == e.Id
+				if on then
+					selected = e
+				end
+				local row = UI.new("TextButton", { Name = "Row_" .. e.Id, AutoButtonColor = false, LayoutOrder = i, Text = "", Size = UDim2.new(1, -8, 0, 46), BackgroundColor3 = on and ROW_ON or (e.Owned and OWNED or ROW), Parent = list })
+				UI.corner(row, 6)
+				local ic = UI.new("TextLabel", { Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(34, 34), BackgroundColor3 = Color3.fromRGB(16, 18, 24), Text = CAT_ICON[e.Def.Category] or "💰", TextSize = 18, Font = T.FontBold, Parent = row })
+				UI.corner(ic, 5)
+				text(row, e.Name, 13, T.Text, T.FontBold, { Position = UDim2.fromOffset(48, 6), Size = UDim2.new(1, -56, 0, 17) })
+				text(row, e.Owned and "Im Besitz" or F.money(e.Price), 12, e.Owned and Color3.fromRGB(160, 240, 190) or T.Success, T.Font, { Position = UDim2.fromOffset(48, 24), Size = UDim2.new(1, -56, 0, 15) })
+				row.MouseButton1Click:Connect(function()
+					state.Sel, state.Count = e.Id, 1
+					drawList()
+				end)
+			end
+		end
+		if not selected and first then
+			state.Sel = first.Id
+			return drawList()
+		end
+		drawDetail(selected)
+	end
+	search:GetPropertyChangedSignal("Text"):Connect(function()
+		state.Search = search.Text
+		state.Sel = nil
+		drawList()
+	end)
+	drawList()
+end
+
 function S.Render()
 	if not screen or not shop then
 		return
 	end
 	local UI, T, F = ctxRef.UI, ctxRef.UI.Theme, ctxRef.Format
 	local content = screen:FindFirstChild("Body", true)
+	if shop.Kind == "Dealer" then
+		-- Tippen in der Suche nicht durch Geld-Updates unterbrechen
+		local box = content:FindFirstChild("Search", true)
+		if box and box:IsFocused() then
+			return
+		end
+		content:ClearAllChildren()
+		UI.pad(content, 12)
+		return renderDealer(content)
+	end
 	content:ClearAllChildren()
 	UI.pad(content, 16)
 	local accent = shop.Color or T.Accent

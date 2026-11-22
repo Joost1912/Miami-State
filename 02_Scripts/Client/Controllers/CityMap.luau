@@ -23,8 +23,8 @@ local COL = {
 
 -- Farben der grossen Karte (V)
 local ATLAS = {
-	Water = Color3.fromRGB(26, 84, 112), Land = Color3.fromRGB(44, 49, 58), Green = Color3.fromRGB(58, 112, 80),
-	Street = Color3.fromRGB(96, 104, 118), Highway = Color3.fromRGB(202, 164, 98),
+	Water = Color3.fromRGB(12, 26, 38), Land = Color3.fromRGB(24, 27, 33), Green = Color3.fromRGB(58, 112, 80),
+	Street = Color3.fromRGB(128, 132, 140), Highway = Color3.fromRGB(226, 196, 120),
 	Building = Color3.fromRGB(62, 69, 81), Tall = Color3.fromRGB(74, 83, 98),
 }
 
@@ -72,14 +72,14 @@ function M.Build(container, s, opts)
 	local B = bounds()
 	container.Size = UDim2.fromOffset((B.X1 - B.X0) * s, (B.Z1 - B.Z0) * s)
 	container.BackgroundColor3 = A and A.Water or COL.Water
-	container.BackgroundTransparency = (opts.clean and not A) and 1 or 0
+	container.BackgroundTransparency = (opts.clean and not A) and 1 or (A and 0.22 or 0)
 	-- Festland (alles westlich der Bucht) und Inseln als Landflaeche, Palmetto Bay bleibt Wasser
 	-- Update 3: Festland aus MapData.LandRects (nach dem Kuestenschnitt), sonst ein Rechteck bis zur Bucht
 	for _, L in ipairs(D.LandRects or { { X0 = B.X0, X1 = 1000, Z0 = B.Z0, Z1 = B.Z1 } }) do
 		local land = rect(container, (L.X0 + L.X1) / 2, (L.Z0 + L.Z1) / 2, L.X1 - L.X0, L.Z1 - L.Z0, 0, COL.Land, s, 1)
 		land.Name = "Mainland"
 		if opts.clean then
-			land.BackgroundColor3, land.BackgroundTransparency = A and A.Land or Color3.fromRGB(34, 38, 46), A and 0 or 0.45
+			land.BackgroundColor3, land.BackgroundTransparency = A and A.Land or Color3.fromRGB(34, 38, 46), A and 0.12 or 0.45
 		end
 	end
 	for _, d in ipairs(D.Districts) do
@@ -87,17 +87,18 @@ function M.Build(container, s, opts)
 			local f = rect(container, (d.X0 + d.X1) / 2, (d.Z0 + d.Z1) / 2, d.X1 - d.X0, d.Z1 - d.Z0, 0, COL.Land, s, 1)
 			f.Name = "District"
 			if opts.clean then
-				f.BackgroundColor3, f.BackgroundTransparency = A and A.Land or Color3.fromRGB(34, 38, 46), A and 0 or 0.45
+				f.BackgroundColor3, f.BackgroundTransparency = A and A.Land or Color3.fromRGB(34, 38, 46), A and 0.12 or 0.45
 			end
 		end
 	end
 	if not G then
 		return
 	end
-	for _, g in ipairs(G.Green) do
-		local f = rect(container, g[1], g[2], g[3], g[4], g[5], A and A.Green or COL.Green, s, 2)
+	-- Grosse Karte: nur Land, duenne Strassen und Markierungen (keine Gebaeude- und Gruenflaechen)
+	for _, g in ipairs(A and {} or G.Green) do
+		local f = rect(container, g[1], g[2], g[3], g[4], g[5], COL.Green, s, 2)
 		if opts.clean then
-			f.BackgroundTransparency = A and 0.3 or 0.55
+			f.BackgroundTransparency = 0.55
 		end
 	end
 	if not opts.clean then -- Update 3: saubere Karte ohne Parkplatzflaechen
@@ -107,9 +108,19 @@ function M.Build(container, s, opts)
 	end
 	for _, g in ipairs(G.Roads) do
 		local col = (g[6] == "Highway" or g[6] == "Ramp") and (A and A.Highway or COL.Highway) or (A and A.Street or (opts.clean and Color3.fromRGB(196, 200, 208) or COL.Street))
-		rect(container, g[1], g[2], g[3], g[4], g[5], col, s, (g[6] == "Highway" or g[6] == "Ramp") and 4 or 3)
+		local rw, rl = g[3], g[4]
+		if A then
+			-- einheitlich duenne Linien statt echter Strassenbreite
+			local thin = (g[6] == "Highway" or g[6] == "Ramp") and 13 or 9
+			if rw <= rl then
+				rw = math.min(rw, thin)
+			else
+				rl = math.min(rl, thin)
+			end
+		end
+		rect(container, g[1], g[2], rw, rl, g[5], col, s, (g[6] == "Highway" or g[6] == "Ramp") and 4 or 3)
 	end
-	for _, g in ipairs(G.Buildings) do
+	for _, g in ipairs(A and {} or G.Buildings) do
 		if not opts.minimal or g[3] * g[4] > 900 then
 			local f = rect(container, g[1], g[2], g[3], g[4], g[5], (g[6] or 0) > 60 and (A and A.Tall or COL.Tall) or (A and A.Building or COL.Building), s, 5)
 			if opts.clean then
@@ -117,7 +128,7 @@ function M.Build(container, s, opts)
 			end
 		end
 	end
-	if not opts.minimal then
+	if not opts.minimal and not A then
 		for _, d in ipairs(D.Districts) do
 			local p = M.ToMap((d.X0 + d.X1) / 2, (d.Z0 + d.Z1) / 2, s)
 			local t = Instance.new("TextLabel")
@@ -468,7 +479,7 @@ local panel, minZoom, fillZoom, lastZoom, viewSize = nil, 1, 1, nil, Vector2.new
 local markers, counters, districts = {}, {}, {}
 local statusBar, statusText
 local ZOOM_MAX = 6
-local LEVEL1 = { Police = true, Hospital = true, Fire = true, Dealership = true, Port = true }
+local LEVEL1 = { Police = true, Hospital = true, Fire = true, Dealership = true, Port = true, Jeweler = true, Gas = true }
 local GLYPH = {
 	Police = "P", Hospital = "+", Fire = "F", Bank = "$", Gas = "T", Dealership = "A", Workshop = "R", Port = "H",
 	Jeweler = "J", Guns = "G", Club = "C", Shop = "S", Parking = "P", Jobs = "B", Home = "W", Leisure = "L",
@@ -643,10 +654,11 @@ local function buildScreen()
 		M.Close()
 		ctxRef.Closed("CityMap")
 	end)
-	panel = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(13, 16, 22), Active = true, Parent = screen })
-	UI.corner(panel, 12)
-	viewport = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = ATLAS.Water, BorderSizePixel = 0, ClipsDescendants = true, Active = true, Parent = panel })
+	panel = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Active = true, Parent = screen })
+	viewport = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true, Active = true, Parent = panel })
+	UI.corner(viewport, 8)
 	canvas = UI.new("Frame", { BorderSizePixel = 0, Parent = viewport })
+	UI.new("TextLabel", { Name = "Hint", BackgroundTransparency = 1, Position = UDim2.fromOffset(16, 12), Size = UDim2.new(1, -80, 0, 22), Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.5, TextXAlignment = Enum.TextXAlignment.Left, Text = "Klicke auf einen Ort, um die Navigation zu starten.", ZIndex = 35, Parent = panel })
 	scaleObj = UI.new("UIScale", { Parent = canvas })
 	M.Build(canvas, BASE, { clean = true, atlas = true })
 	for _, c in ipairs(canvas:GetChildren()) do
@@ -661,21 +673,20 @@ local function buildScreen()
 	for _, p in ipairs(G and G.POI or {}) do
 		local cat = D.Category(p[1])
 		local level = levelOf(p, cat)
-		local size = level == 1 and 22 or (level == 2 and 17 or 13)
+		local size = level == 1 and 18 or (level == 2 and 15 or 11)
 		local pos = M.ToMap(p[3], p[4], BASE)
 		local ic = UI.new("TextButton", {
 			AutoButtonColor = false, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(pos.X, pos.Y), Size = UDim2.fromOffset(size, size),
-			BackgroundColor3 = cat.Color, Font = Enum.Font.GothamBold, TextSize = math.floor(size * 0.6), TextColor3 = Color3.new(1, 1, 1),
+			BackgroundColor3 = cat.Color, Font = Enum.Font.GothamBlack, TextSize = math.floor(size * 0.68), TextColor3 = Color3.fromRGB(12, 14, 18),
 			Text = GLYPH[cat.Id] or "•", Visible = level == 1, ZIndex = 20 + (3 - level), Parent = poiLayer,
 		})
-		UI.corner(ic, size)
-		UI.stroke(ic, Color3.fromRGB(13, 16, 22), 2, 0.1)
+		UI.corner(ic, 4)
 		table.insert(counters, UI.new("UIScale", { Parent = ic }))
 		local label, labelW
 		if p[2] ~= "Geldautomat" then
 			local short = (tostring(p[2]):gsub("%s*%b()", ""))
 			labelW = #short * 6.3 + 6
-			label = UI.new("TextLabel", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, 4, 0.5, 0), Size = UDim2.fromOffset(labelW, 16), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = Color3.new(1, 1, 1), TextStrokeColor3 = Color3.fromRGB(10, 13, 20), TextStrokeTransparency = 0.25, TextXAlignment = Enum.TextXAlignment.Left, Text = short, Visible = false, ZIndex = 24, Parent = ic })
+			label = UI.new("TextLabel", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, 4, 0.5, 0), Size = UDim2.fromOffset(labelW, 16), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = cat.Color:Lerp(Color3.new(1, 1, 1), 0.25), TextStrokeColor3 = Color3.fromRGB(8, 10, 14), TextStrokeTransparency = 0.35, TextXAlignment = Enum.TextXAlignment.Left, Text = short, Visible = false, ZIndex = 24, Parent = ic })
 		end
 		local m = { Icon = ic, Label = label, LabelW = labelW, X = pos.X, Y = pos.Y, Level = level, Size = size, LabelShown = false }
 		ic.MouseEnter:Connect(function()
@@ -717,7 +728,7 @@ local function buildScreen()
 	UI.stroke(targetRing, COL.Route, 2.5, 0)
 	table.insert(counters, UI.new("UIScale", { Parent = targetRing }))
 	local function redrawRoute()
-		M.DrawPolyline(routeLayer, Nav.Route, BASE, COL.Route, 7, 15)
+		M.DrawPolyline(routeLayer, Nav.Route, BASE, COL.Route, 4, 15)
 		targetRing.Visible = Nav.Target ~= nil
 		if Nav.Target then
 			local p = M.ToMap(Nav.Target.X, Nav.Target.Z, BASE)
