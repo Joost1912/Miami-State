@@ -278,9 +278,6 @@ Push.OnClientEvent:Connect(function(kind, data)
 		controllers.Street.Armory(ctx, data)
 	elseif kind == "Stamina" then
 		controllers.Street.Stamina(ctx, data)
-	-- Update 3: Admin-Menue (nur fuer Admins, vom Server freigegeben)
-	elseif kind == "AdminReady" then
-		controllers.Admin.Ready(ctx, data)
 	-- Prompt 10: Autohaus/Garage/Tuning, Immobilien, Aktivitaeten
 	elseif kind == "OpenVehicles" then
 		ctx.Open("Vehicles", data)
@@ -372,7 +369,6 @@ task.spawn(controllers.FireTools.Start, ctx)
 controllers.WeaponHud.Start(ctx)
 task.spawn(controllers.Crime.Start, ctx)
 controllers.Street.Start(ctx) -- Prompt 15: Taste F (Schlag), Sprint/Ausdauer, Automat, Waffenschrank
-controllers.Admin.Start(ctx) -- Update 3: Admin-Menue (F6), nur nach Freigabe durch den Server
 controllers.Activity.Start(ctx)
 controllers.Work.Start(ctx)
 controllers.PhoneComms.Start(ctx) -- Prompt 12

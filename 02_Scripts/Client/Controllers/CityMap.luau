@@ -23,8 +23,8 @@ local COL = {
 
 -- Farben der grossen Karte (V)
 local ATLAS = {
-	Water = Color3.fromRGB(12, 26, 38), Land = Color3.fromRGB(24, 27, 33), Green = Color3.fromRGB(58, 112, 80),
-	Street = Color3.fromRGB(128, 132, 140), Highway = Color3.fromRGB(226, 196, 120),
+	Water = Color3.fromRGB(11, 31, 48), Land = Color3.fromRGB(27, 31, 39), Green = Color3.fromRGB(38, 66, 52),
+	Street = Color3.fromRGB(150, 158, 172), Highway = Color3.fromRGB(240, 196, 92), Casing = Color3.fromRGB(13, 16, 22),
 	Building = Color3.fromRGB(62, 69, 81), Tall = Color3.fromRGB(74, 83, 98),
 }
 
@@ -95,10 +95,10 @@ function M.Build(container, s, opts)
 		return
 	end
 	-- Grosse Karte: nur Land, duenne Strassen und Markierungen (keine Gebaeude- und Gruenflaechen)
-	for _, g in ipairs(A and {} or G.Green) do
-		local f = rect(container, g[1], g[2], g[3], g[4], g[5], COL.Green, s, 2)
+	for _, g in ipairs(G.Green) do
+		local f = rect(container, g[1], g[2], g[3], g[4], g[5], A and A.Green or COL.Green, s, 2)
 		if opts.clean then
-			f.BackgroundTransparency = 0.55
+			f.BackgroundTransparency = A and 0.25 or 0.55
 		end
 	end
 	if not opts.clean then -- Update 3: saubere Karte ohne Parkplatzflaechen
@@ -111,14 +111,17 @@ function M.Build(container, s, opts)
 		local rw, rl = g[3], g[4]
 		if A then
 			-- einheitlich duenne Linien statt echter Strassenbreite
-			local thin = (g[6] == "Highway" or g[6] == "Ramp") and 13 or 9
+			local thin = (g[6] == "Highway" or g[6] == "Ramp") and 13 or 8
 			if rw <= rl then
 				rw = math.min(rw, thin)
 			else
 				rl = math.min(rl, thin)
 			end
+			-- dunkle Kontur unter jeder Strasse: wirkt wie ein modernes Navigationsgeraet
+			local cw, cl = rw + (rw <= rl and 7 or 7), rl + 7
+			rect(container, g[1], g[2], cw, cl, g[5], A.Casing, s, 3)
 		end
-		rect(container, g[1], g[2], rw, rl, g[5], col, s, (g[6] == "Highway" or g[6] == "Ramp") and 4 or 3)
+		rect(container, g[1], g[2], rw, rl, g[5], col, s, (g[6] == "Highway" or g[6] == "Ramp") and 5 or 4)
 	end
 	for _, g in ipairs(A and {} or G.Buildings) do
 		if not opts.minimal or g[3] * g[4] > 900 then
@@ -376,29 +379,87 @@ local function placeWorldMarker()
 	if not Nav.Target then
 		return
 	end
+	-- Zielmarkierung: schmaler Lichtstrahl nach oben, dezenter Schein und ein pulsierender Ring am Boden
+	local TweenService = game:GetService("TweenService")
+	local BEAM = Color3.fromRGB(120, 215, 255)
+	local groundY = Nav.Target.Y
+	if not groundY then
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		rp.FilterDescendantsInstances = { Players.LocalPlayer.Character }
+		local hit = Workspace:Raycast(Vector3.new(Nav.Target.X, 260, Nav.Target.Z), Vector3.new(0, -300, 0), rp)
+		groundY = hit and hit.Position.Y or 0.8
+	end
 	local p = Instance.new("Part")
 	p.Name = "MiamiNavTarget"
-	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
 	p.Transparency = 1
-	p.Size = Vector3.one
-	p.Position = Vector3.new(Nav.Target.X, (Nav.Target.Y or 0) + 8, Nav.Target.Z)
+	p.Size = Vector3.new(10, 0.05, 10)
+	p.Position = Vector3.new(Nav.Target.X, groundY + 0.12, Nav.Target.Z)
+	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+	a1.Position = Vector3.new(0, 340, 0)
+	a0.Parent, a1.Parent = p, p
+	local function beam(width, near, far)
+		local b = Instance.new("Beam")
+		b.Attachment0, b.Attachment1 = a0, a1
+		b.FaceCamera = true
+		b.Width0, b.Width1 = width, width
+		b.Segments = 1
+		b.LightEmission = 1
+		b.LightInfluence = 0
+		b.Color = ColorSequence.new(BEAM)
+		b.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, near), NumberSequenceKeypoint.new(0.7, (near + far) / 2), NumberSequenceKeypoint.new(1, 1) })
+		b.Parent = p
+		return b
+	end
+	beam(0.55, 0.05, 0.55)
+	local glow = beam(2.6, 0.78, 0.94)
+	local s = Instance.new("SurfaceGui")
+	s.Face = Enum.NormalId.Top
+	s.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	s.PixelsPerStud = 24
+	s.LightInfluence = 0
+	s.Parent = p
+	local function ring(size)
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromScale(0.5, 0.5)
+		f.Size = UDim2.fromScale(size, size)
+		f.BackgroundTransparency = 1
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(1, 0)
+		c.Parent = f
+		local st = Instance.new("UIStroke")
+		st.Color = BEAM
+		st.Thickness = 3
+		st.Parent = f
+		f.Parent = s
+		return f, st
+	end
+	ring(0.26)
+	local pulse, pst = ring(0.3)
+	local info = TweenInfo.new(1.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, -1)
+	TweenService:Create(pulse, info, { Size = UDim2.fromScale(0.96, 0.96) }):Play()
+	TweenService:Create(pst, info, { Transparency = 1 }):Play()
+	TweenService:Create(glow, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Width0 = 3.6, Width1 = 3.6 }):Play()
+	-- kleine, ruhige Beschriftung ohne Flaeche
 	local bb = Instance.new("BillboardGui")
 	bb.AlwaysOnTop = true
-	bb.Size = UDim2.fromOffset(140, 40)
+	bb.LightInfluence = 0
+	bb.Size = UDim2.fromOffset(190, 22)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, 9, 0)
 	bb.Parent = p
 	local t = Instance.new("TextLabel")
 	t.Name = "Label"
 	t.Size = UDim2.fromScale(1, 1)
-	t.BackgroundColor3 = COL.Route
-	t.BackgroundTransparency = 0.1
-	t.Font = Enum.Font.GothamBold
-	t.TextSize = 13
-	t.TextColor3 = Color3.fromRGB(10, 12, 18)
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.GothamMedium
+	t.TextSize = 12
+	t.TextColor3 = Color3.fromRGB(235, 248, 255)
+	t.TextStrokeColor3 = Color3.fromRGB(6, 12, 20)
+	t.TextStrokeTransparency = 0.35
 	t.Text = Nav.Label or "Ziel"
 	t.Parent = bb
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 8)
-	c.Parent = t
 	p.Parent = Workspace
 	worldMarker = p
 end
@@ -654,11 +715,17 @@ local function buildScreen()
 		M.Close()
 		ctxRef.Closed("CityMap")
 	end)
-	panel = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Active = true, Parent = screen })
+	panel = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(9, 11, 16), BackgroundTransparency = 0.04, Active = true, Parent = screen })
+	UI.corner(panel, 14)
+	UI.stroke(panel, Color3.fromRGB(60, 70, 88), 1, 0.45)
 	viewport = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true, Active = true, Parent = panel })
-	UI.corner(viewport, 8)
+	UI.corner(viewport, 11)
 	canvas = UI.new("Frame", { BorderSizePixel = 0, Parent = viewport })
-	UI.new("TextLabel", { Name = "Hint", BackgroundTransparency = 1, Position = UDim2.fromOffset(16, 12), Size = UDim2.new(1, -80, 0, 22), Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.5, TextXAlignment = Enum.TextXAlignment.Left, Text = "Klicke auf einen Ort, um die Navigation zu starten.", ZIndex = 35, Parent = panel })
+	-- Kopfzeile wie bei einem Navigationsgeraet
+	local head = UI.new("Frame", { Name = "GpsHead", Position = UDim2.fromOffset(14, 14), Size = UDim2.fromOffset(330, 44), BackgroundColor3 = Color3.fromRGB(9, 11, 16), BackgroundTransparency = 0.12, ZIndex = 35, Active = true, Parent = panel })
+	UI.corner(head, 9)
+	UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(13, 6), Size = UDim2.new(1, -24, 0, 17), Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left, Text = "MIAMI STATE GPS", ZIndex = 36, Parent = head })
+	UI.new("TextLabel", { Name = "Hint", BackgroundTransparency = 1, Position = UDim2.fromOffset(13, 23), Size = UDim2.new(1, -24, 0, 14), Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = Color3.fromRGB(165, 176, 192), TextXAlignment = Enum.TextXAlignment.Left, Text = "Ort anklicken für Route  ·  Mausrad zum Zoomen", ZIndex = 36, Parent = head })
 	scaleObj = UI.new("UIScale", { Parent = canvas })
 	M.Build(canvas, BASE, { clean = true, atlas = true })
 	for _, c in ipairs(canvas:GetChildren()) do
@@ -723,12 +790,12 @@ local function buildScreen()
 	UI.new("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.44), Size = UDim2.fromOffset(16, 16), BackgroundTransparency = 1, Font = T.FontBlack, TextSize = 12, TextColor3 = Color3.fromRGB(16, 60, 84), Text = "▲", ZIndex = 31, Parent = playerDot })
 	table.insert(counters, UI.new("UIScale", { Parent = playerDot }))
 	-- Zielmarkierung: heller Ring, legt sich auch um ein angeklicktes Symbol
-	local targetRing = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(32, 32), BackgroundColor3 = COL.Route, BackgroundTransparency = 0.72, Visible = false, ZIndex = 19, Parent = canvas })
-	UI.corner(targetRing, 16)
-	UI.stroke(targetRing, COL.Route, 2.5, 0)
+	local targetRing = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(26, 26), BackgroundTransparency = 1, Visible = false, ZIndex = 19, Parent = canvas })
+	UI.corner(targetRing, 13)
+	UI.stroke(targetRing, Color3.fromRGB(120, 215, 255), 2, 0)
 	table.insert(counters, UI.new("UIScale", { Parent = targetRing }))
 	local function redrawRoute()
-		M.DrawPolyline(routeLayer, Nav.Route, BASE, COL.Route, 4, 15)
+		M.DrawPolyline(routeLayer, Nav.Route, BASE, Color3.fromRGB(120, 215, 255), 3, 15)
 		targetRing.Visible = Nav.Target ~= nil
 		if Nav.Target then
 			local p = M.ToMap(Nav.Target.X, Nav.Target.Z, BASE)

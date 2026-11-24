@@ -25,6 +25,7 @@ local activities = {}
 local bank = { State = "Ready", Crew = {}, CallId = nil }
 local jeweler = { CallId = nil, BrokenAt = 0 }
 local rng = Random.new()
+local lootAllowed -- unten definiert, gilt fuer Bank und Juwelier
 
 function CrimeService.Init(services)
 	S = services
@@ -215,6 +216,9 @@ end
 
 -- Schmuckstueck entnehmen (InteractType "JewelTake")
 local function takeJewel(player, item)
+	if not lootAllowed(player, item) then
+		return
+	end
 	local case = item:FindFirstAncestorWhichIsA("Model")
 	while case and not CollectionService:HasTag(case, "Destructible") do
 		case = case.Parent and case.Parent:FindFirstAncestorWhichIsA("Model")
@@ -336,7 +340,7 @@ local function setVaultDoor(open)
 		end
 	end
 	vaultClosed = vaultClosed or door:GetPivot()
-	local hingeX = -2.55
+	local hingeX = -(door:GetAttribute("HalfWidth") or 2.55)
 	if not vaultSign then
 		-- Tuer schwenkt in den Tresorraum hinein
 		local zone = bankZone()
@@ -475,7 +479,10 @@ local function plantBomb(player, inst)
 	-- Zuendung: sichtbarer Sprengsatz an der Tuer mit Countdown
 	local beep = Instance.new("Sound")
 	beep.SoundId = "rbxasset://sounds/electronicpingshort.wav"
-	beep.Volume = 0.8
+	beep.Volume = Crime.Sounds.Volume.Beep
+	beep.RollOffMode = Enum.RollOffMode.InverseTapered
+	beep.RollOffMinDistance = 6
+	beep.RollOffMaxDistance = 45
 	beep.Parent = inst
 	local charge = Instance.new("Part")
 	charge.Name = "VaultCharge"
@@ -525,7 +532,7 @@ local function plantBomb(player, inst)
 	ex.BlastRadius = 6
 	ex.DestroyJointRadiusPercent = 0
 	ex.Parent = workspace
-	S.DestructionService.PlaySound(inst, Crime.Sounds.Explosion, 1.2)
+	S.DestructionService.PlaySound(inst, Crime.Sounds.Explosion, Crime.Sounds.Volume.Explosion)
 	-- Personen direkt am Tresor werden verletzt (ueber MedicalService, nicht toedlich)
 	for _, p in ipairs(Players:GetPlayers()) do
 		local r = root(p)
@@ -588,7 +595,7 @@ local function breakGate(player, inst)
 		bank.Crew[player] = true
 		S.WantedService.Raise(player, Crime.Stars.Bank, "Bankueberfall")
 	end
-	S.DestructionService.PlaySound(inst, Crime.Sounds.Punch, 1, 0.7)
+	S.DestructionService.PlaySound(inst, Crime.Sounds.Punch, Crime.Sounds.Volume.Metal, 0.7)
 	setGate(true)
 	for _, p in ipairs(lootSpots()) do
 		setLoot(p, not p:GetAttribute("Taken"))
@@ -597,7 +604,25 @@ local function breakGate(player, inst)
 	S.Log("Heist", player, nil, "Bank: Gitter aufgebrochen")
 end
 
+-- Serverseitig: pro Spieler nur ein Beutestueck je kurzem Zeitfenster und nur aus der Naehe
+local lastLoot = setmetatable({}, { __mode = "k" })
+lootAllowed = function(player, part)
+	local now = os.clock()
+	if lastLoot[player] and now - lastLoot[player] < 0.45 then
+		return false
+	end
+	local r = root(player)
+	if not r or (r.Position - part.Position).Magnitude > 11 then
+		return false
+	end
+	lastLoot[player] = now
+	return true
+end
+
 local function takeBankLoot(player, spot)
+	if not lootAllowed(player, spot) then
+		return
+	end
 	if bank.State ~= "Open" then
 		return S.Push(player, "Notify", { Text = "Der Tresor ist verschlossen", Kind = "error" })
 	end
@@ -631,9 +656,9 @@ local function takeBankLoot(player, spot)
 	end
 	publishBank()
 	if kind == "Cash" then
-		local amount = math.floor(rng:NextInteger(Crime.Bank.CashStack[1], Crime.Bank.CashStack[2]) / 10) * 10
+		local amount = math.floor(rng:NextInteger(Crime.Bank.CashBundle[1], Crime.Bank.CashBundle[2]) / 10) * 10
 		local got, where = S.WantedService.AddIllegalIncome(player, amount, "Banktresor (Bargeld)")
-		S.Push(player, "Notify", { Text = string.format("$%d eingepackt%s", got, where == "black" and " - Schwarzgeld (gesperrt bis die Fahndung endet)" or ""), Kind = "warning" })
+		S.Push(player, "Notify", { Text = string.format("+$%d%s", got, where == "black" and " Schwarzgeld" or ""), Kind = "warning" })
 		S.Log("Heist", player, nil, "Bank Bargeld $" .. got)
 	else
 		local added = S.InventoryService.Add(player, itemId, 1, "Bank")

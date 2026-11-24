@@ -166,7 +166,7 @@ function C.Alert(ctx, data)
 	renderAlerts()
 	local s = Instance.new("Sound")
 	s.SoundId = "rbxasset://sounds/electronicpingshort.wav"
-	s.Volume = 0.5
+	s.Volume = ctx.Config.Crime.Sounds.Volume.PoliceAlert
 	s.Parent = scr
 	s:Play()
 	task.delay(2, function()
@@ -240,11 +240,16 @@ local function setAlarm(heistId, on)
 		if lamps[1] then
 			sound = Instance.new("Sound")
 			sound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
-			sound.Volume = 0.6
-			sound.RollOffMaxDistance = 120
+			sound.Volume = ctxRef.Config.Crime.Sounds.Volume.Alarm
+			sound.RollOffMode = Enum.RollOffMode.InverseTapered
+			sound.RollOffMinDistance = 8
+			sound.RollOffMaxDistance = 55
 			sound.Parent = lamps[1]
 		end
 		local phase = false
+		-- Der Ton meldet den Alarm nur kurz und leise, danach blinken nur noch die Lampen
+		local V = ctxRef.Config.Crime.Sounds.Volume
+		local pings, nextPing = 0, 0
 		while blinking[heistId] do
 			phase = not phase
 			for _, l in ipairs(lamps) do
@@ -255,7 +260,9 @@ local function setAlarm(heistId, on)
 					pl.Enabled = phase
 				end
 			end
-			if phase and sound then
+			if sound and pings < V.AlarmPings and os.clock() >= nextPing then
+				pings += 1
+				nextPing = os.clock() + V.AlarmInterval
 				sound:Play()
 			end
 			task.wait(0.45)
@@ -325,6 +332,22 @@ end
 -- Raub-HUD: solange man am Tatort ist und der Alarm laeuft, rote Bildschirmraender und eine Karte mit Beutestand
 function C.StartHeistHUD(ctx, folder)
 	local UI, T = ctx.UI, ctx.UI.Theme
+	-- Jedes Beutestueck braucht einen eigenen Tastendruck: erst nach dem Loslassen von E ist das naechste waehlbar
+	local PPS = game:GetService("ProximityPromptService")
+	local UIS = game:GetService("UserInputService")
+	PPS.PromptTriggered:Connect(function(prompt)
+		local item = prompt.Parent
+		if item and (CollectionService:HasTag(item, "BankLoot") or CollectionService:HasTag(item, "JewelItem")) then
+			PPS.Enabled = false
+			task.delay(0.18, function()
+				local t0 = os.clock()
+				while UIS:IsKeyDown(Enum.KeyCode.E) and os.clock() - t0 < 4 do
+					task.wait(0.03)
+				end
+				PPS.Enabled = true
+			end)
+		end
+	end)
 	local RED = Color3.fromRGB(226, 40, 48)
 	local gui = UI.screen("MiamiHeistHUD", 6)
 	gui.IgnoreGuiInset = true

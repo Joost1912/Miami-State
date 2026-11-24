@@ -220,14 +220,44 @@ function UI.stat(parent, title, value, accent)
 	return f, v
 end
 
--- Toast-Benachrichtigungen (linke Seite): nur noch Fehler und Warnungen. Bestaetigungen und Infos erscheinen nicht mehr,
--- ausser der Aufrufer erzwingt sie (force = true: NPC-Dialog, Nachricht, Leitstelle). Hoechstens 2 gleichzeitig, keine Doppelten.
+-- Benachrichtigungen unten rechts: schwarz, leicht transparent, kompakt. Nur Fehler und Warnungen, ausser der Aufrufer
+-- erzwingt sie (force = true). Hoechstens 3 gleichzeitig, keine Doppelten. Weicht Fahrzeug-, Waffen- und Funkanzeige aus.
 local toastHolder
-local MAX_TOASTS = 2
+local MAX_TOASTS = 3
+local TOAST_W, TOAST_LIFE = 280, 4.2
+local TOAST_STYLE = {
+	success = { Color3.fromRGB(74, 222, 128), "✓" },
+	error = { Color3.fromRGB(248, 94, 94), "×" },
+	warning = { Color3.fromRGB(250, 190, 70), "!" },
+	info = { Color3.fromRGB(96, 170, 250), "i" },
+}
+
+-- Abstand zum unteren Rand: ueber allen sichtbaren HUD-Elementen in der Ecke unten rechts
+local function toastInset(holder)
+	local screenGui = holder:FindFirstAncestorWhichIsA("ScreenGui")
+	local pg = screenGui and screenGui.Parent
+	local H, W = screenGui and screenGui.AbsoluteSize.Y or 720, screenGui and screenGui.AbsoluteSize.X or 1280
+	local inset = 18
+	for _, gui in ipairs(pg and pg:GetChildren() or {}) do
+		if gui:IsA("ScreenGui") and gui.Enabled and gui ~= screenGui and string.match(gui.Name, "^Miami") then
+			for _, f in ipairs(gui:GetChildren()) do
+				if f:IsA("GuiObject") and f.Visible and f.AbsoluteSize.X > 0 and f.AbsoluteSize.X < 560 then
+					local a, b = f.AbsolutePosition, f.AbsolutePosition + f.AbsoluteSize
+					if b.X > W - TOAST_W - 24 and a.Y > H * 0.62 and a.Y < H - 2 then
+						inset = math.max(inset, H - a.Y + 10)
+					end
+				end
+			end
+		end
+	end
+	return inset
+end
+
 function UI.toast(text, kind, force)
 	if not force and kind ~= "error" and kind ~= "warning" then
 		return
 	end
+	text = tostring(text)
 	if toastHolder and toastHolder.Parent then
 		local shown = {}
 		for _, c in ipairs(toastHolder:GetChildren()) do
@@ -238,39 +268,37 @@ function UI.toast(text, kind, force)
 				table.insert(shown, c)
 			end
 		end
+		table.sort(shown, function(a, b)
+			return a.LayoutOrder < b.LayoutOrder
+		end)
 		while #shown >= MAX_TOASTS do
 			table.remove(shown, 1):Destroy()
 		end
 	end
 	if not toastHolder or not toastHolder.Parent then
 		local scr = UI.screen("MiamiToasts", 100)
-		-- linke Bildschirmseite, mittig unter dem Menue; Breite passt sich schmalen Bildschirmen an
-		toastHolder = UI.new("Frame", { Name = "Holder", AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(0, 16, 0.24, 0), Size = UDim2.new(0.8, 0, 0.5, 0), BackgroundTransparency = 1, Parent = scr })
-		UI.new("UISizeConstraint", { MaxSize = Vector2.new(320, math.huge), Parent = toastHolder })
-		UI.list(toastHolder, 8)
+		toastHolder = UI.new("Frame", { Name = "Holder", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -18, 1, -18), Size = UDim2.fromOffset(TOAST_W, 260), BackgroundTransparency = 1, Parent = scr })
+		UI.new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Bottom, HorizontalAlignment = Enum.HorizontalAlignment.Right, Parent = toastHolder })
 	end
-	local color = (kind == "error" and T.Danger) or (kind == "success" and T.Success) or (kind == "warning" and T.Warning) or T.Accent
-	local title = (kind == "error" and "Nicht möglich") or (kind == "success" and "Erledigt") or (kind == "warning" and "Hinweis") or "Info"
-	local glyph = (kind == "error" and "!") or (kind == "success" and "✓") or (kind == "warning" and "!") or "i"
-	local height = #text > 76 and 78 or (#text > 38 and 64 or 54)
-	-- Slot haelt den Platz in der Liste, die Karte faehrt darin von links herein
-	local f = UI.new("Frame", { Name = "Toast", BackgroundTransparency = 1, ClipsDescendants = false, Size = UDim2.new(1, 0, 0, height), Parent = toastHolder })
+	toastHolder.Position = UDim2.new(1, -18, 1, -toastInset(toastHolder))
+	local style = TOAST_STYLE[kind] or TOAST_STYLE.info
+	local color = style[1]
+	local bounds = game:GetService("TextService"):GetTextSize(text, 13, T.Font, Vector2.new(TOAST_W - 52, 200))
+	local height = math.max(38, bounds.Y + 20)
+	-- Slot haelt den Platz in der Liste, die Karte gleitet darin von rechts herein
+	UI._toastOrder = (UI._toastOrder or 0) + 1
+	local f = UI.new("Frame", { Name = "Toast", LayoutOrder = UI._toastOrder, BackgroundTransparency = 1, Size = UDim2.fromOffset(TOAST_W, height), Parent = toastHolder })
 	f:SetAttribute("ToastText", text)
-	local card = UI.new("CanvasGroup", { Name = "Card", BackgroundColor3 = Color3.fromRGB(16, 18, 24), BackgroundTransparency = 0.08, BorderSizePixel = 0, GroupTransparency = 1, Position = UDim2.new(-1, -20, 0, 0), Size = UDim2.fromScale(1, 1), Parent = f })
-	corner(card, 8)
-	UI.new("Frame", { Name = "Accent", BorderSizePixel = 0, BackgroundColor3 = color, Size = UDim2.new(0, 3, 1, 0), Parent = card })
-	local badge = UI.new("TextLabel", { Name = "Icon", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 0), Size = UDim2.fromOffset(28, 28), BackgroundColor3 = color, BackgroundTransparency = 0.82, Text = glyph, TextColor3 = color, Font = T.FontBlack, TextSize = 15, Parent = card })
-	corner(badge, 14)
-	UI.new("TextLabel", { Name = "Title", BackgroundTransparency = 1, Text = title, TextColor3 = color, Font = T.FontBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(52, 7), Size = UDim2.new(1, -60, 0, 15), Parent = card })
-	UI.new("TextLabel", { Name = "Text", BackgroundTransparency = 1, Text = text, TextColor3 = Color3.fromRGB(232, 234, 240), Font = T.Font, TextSize = 13, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(52, 23), Size = UDim2.new(1, -62, 1, -27), Parent = card })
-	local bar = UI.new("Frame", { Name = "Timer", AnchorPoint = Vector2.new(0, 1), BorderSizePixel = 0, BackgroundColor3 = color, BackgroundTransparency = 0.45, Position = UDim2.new(0, 3, 1, 0), Size = UDim2.new(1, -3, 0, 2), Parent = card })
-	local LIFE = 4.5
-	TweenService:Create(card, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = UDim2.new(), GroupTransparency = 0 }):Play()
-	TweenService:Create(bar, TweenInfo.new(LIFE, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 2) }):Play()
-	task.delay(LIFE, function()
+	local card = UI.new("CanvasGroup", { Name = "Card", BackgroundColor3 = Color3.fromRGB(6, 7, 9), BackgroundTransparency = 0.2, BorderSizePixel = 0, GroupTransparency = 1, Position = UDim2.fromOffset(18, 0), Size = UDim2.fromScale(1, 1), Parent = f })
+	corner(card, 10)
+	local badge = UI.new("TextLabel", { Name = "Icon", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = color, BackgroundTransparency = 0.84, Text = style[2], TextColor3 = color, Font = T.FontBold, TextSize = 13, Parent = card })
+	corner(badge, 10)
+	UI.new("TextLabel", { Name = "Text", BackgroundTransparency = 1, Text = text, TextColor3 = Color3.fromRGB(238, 240, 244), Font = T.Font, TextSize = 13, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, Position = UDim2.fromOffset(38, 0), Size = UDim2.new(1, -48, 1, 0), Parent = card })
+	TweenService:Create(card, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = UDim2.new(), GroupTransparency = 0 }):Play()
+	task.delay(TOAST_LIFE, function()
 		if f.Parent then
-			TweenService:Create(card, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.In), { Position = UDim2.new(-1, -20, 0, 0), GroupTransparency = 1 }):Play()
-			task.wait(0.24)
+			TweenService:Create(card, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = UDim2.fromOffset(18, 0), GroupTransparency = 1 }):Play()
+			task.wait(0.22)
 			f:Destroy()
 		end
 	end)

@@ -47,6 +47,8 @@ Crime.Sounds = {
 	Punch = "rbxassetid://132504023010884", -- Treffer
 	Glass = "rbxassetid://132535085898211", -- Glas bricht
 	Explosion = "rbxassetid://138533090376585", -- Tresor gesprengt
+	-- Abgestimmte Lautstaerken: nichts ist ploetzlich laut, Alarm bleibt im Hintergrund
+	Volume = { Punch = 0.16, Glass = 0.24, Explosion = 0.42, Beep = 0.09, Alarm = 0.05, AlarmPings = 5, AlarmInterval = 2.4, PoliceAlert = 0.14, Metal = 0.16, Vending = 0.14 },
 }
 
 -- Juwelier: Vitrinen einschlagen, Schmuck einzeln entnehmen
@@ -66,13 +68,13 @@ Crime.Bank = {
 	BombItem = "BankBomb",
 	FuseSeconds = 12, -- Zuendzeit
 	PlantHold = 3, -- Prompt halten zum Anbringen
-	LootHold = 2.5, -- Prompt halten je Beutestueck
+	LootHold = 0.8, -- Prompt halten je einzelnem Buendel oder Barren
 	Cooldown = 1800, -- 30 Minuten bis der Tresor wieder verschlossen/gefuellt ist
 	MinPolice = 2,
 	PlayerCooldown = 2700,
 	MinPlayHours = 1,
 	-- Beute im Tresor (Positionen im Modell): Cash = Schwarzgeld je Stapel, Gold = Goldbarren, Jewelry = Schmuckschatulle
-	CashStack = { 900, 1500 },
+	CashBundle = { 260, 420 }, -- je einzelnem Geldbuendel
 	JewelBox = { "LootNecklace", "LootWatch", "LootRing" }, -- zufaelliges Stueck je Schatulle
 	CallCategory = "BankRobbery", CallName = "10-90 Bankueberfall - Miami State Bank",
 }

@@ -20,7 +20,7 @@ Shops.Catalogs = {
 	},
 	Mart = {
 		Title = "Tankstellen-Shop", Kind = "Retail", Icon = "⛽", Color = rgb(230, 150, 50),
-		Items = { { Id = "Cookie", Price = 4 }, { Id = "RushEnergy", Price = 5 }, { Id = "Bandage", Price = 15 }, { Id = "Flashlight", Price = 25 } },
+		Items = { { Id = "Cookie", Price = 4 }, { Id = "RushEnergy", Price = 5 }, { Id = "Bandage", Price = 15 }, { Id = "Medkit", Price = 75 }, { Id = "Phone", Price = 400 }, { Id = "Flashlight", Price = 25 } },
 	},
 	Supermarket = {
 		Title = "Freshway Market", Subtitle = "Supermarkt - Alltag, Cookies & Energy", Kind = "Retail", Icon = "🛒", Color = rgb(70, 170, 90),
@@ -161,36 +161,15 @@ Shops.RemovedFood = {
 	"GELATO", "OCEANGRILL", "PRIMESTEAKHOUSE", "CAFESOLEIL", "MarinaGrill", "SUNNY CAFE", "BEAN & LEAF",
 }
 
+-- Update 7: Essens-, Kleidungs-, Friseur- und kleine Fachlaeden sind aus der Stadt entfernt und hier nicht mehr zugeordnet.
 -- Ladenname -> Katalog
 Shops.ByName = {
 	GasStationShop = "Mart",
-	["FRESHWAY MARKET"] = "Supermarket",
-	["CAREPLUS PHARMACY"] = "Pharmacy",
-	["VOLT ELECTRONICS"] = "Electronics",
 	["GULF COAST SUPPLY"] = "Hardware",
 	-- Prompt 08
 	["SUNCOAST ARMS"] = "GunStore",
 	["EVERGLADES OUTFITTERS"] = "LongGuns",
-	["PALM BOUTIQUE"] = "Clothing",
-	["URBAN THREADS"] = "Clothing",
-	["SNEAKER STATION"] = "Sneakers",
 	["MIAMI GOLD JEWELERS"] = "Jeweler",
-	-- Prompt 16: Friseur (Frisur, Haarfarbe, Bart, Augenbrauen - CharacterService.Barber)
-	["SUNSET BARBERS"] = "Barber",
-	["BARBER CO"] = "Barber",
-	["HAIR STUDIO"] = "Barber",
-	-- Prompt 10: Gastronomie und weitere Geschaefte an bestehenden Ladenmarkern
-	["PRO SPORTS"] = "Sports",
-	["BOOK NOOK"] = "Books",
-	["BAYSIDE BOOKS"] = "Books",
-	["FLOWER SHOP"] = "Florist",
-	["FLORIDA FLOWERS"] = "Florist",
-	["TOY BOX"] = "Toys",
-	["SURF & SUN"] = "Surf",
-	["OPTICIAN"] = "Optician",
-	["OPTICAL VISION"] = "Optician",
-	["CORNER MARKET"] = "Market",
-	["THRIFT SHOP"] = "Clothing",
 }
 
 return Shops

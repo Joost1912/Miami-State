@@ -369,7 +369,11 @@ local function sendToCell(target)
 		return
 	end
 	if j and j.Cell and r then
-		r.CFrame = j.Cell.CFrame * CFrame.new(math.random(-2, 2), 1, math.random(-2, 2))
+		-- Zellentrakt liegt abseits der Stadt: Umgebung vor dem Teleport laden
+		pcall(function()
+			target:RequestStreamAroundAsync(j.Cell.Position)
+		end)
+		r.CFrame = j.Cell.CFrame * CFrame.new(math.random(-2, 2), 3, math.random(-2, 2))
 	end
 end
 
@@ -390,7 +394,10 @@ local function release(target, reason)
 	local out = CollectionService:GetTagged("JailRelease")[1]
 	local r = root(target)
 	if out and r then
-		r.CFrame = out.CFrame * CFrame.new(0, 2, 0)
+		pcall(function()
+			target:RequestStreamAroundAsync(out.Position)
+		end)
+		r.CFrame = out.CFrame * CFrame.new(0, 3, 0)
 	end
 	S.Push(target, "Notify", { Text = "Du wurdest entlassen" .. (reason and (" (" .. reason .. ")") or ""), Kind = "success" })
 end

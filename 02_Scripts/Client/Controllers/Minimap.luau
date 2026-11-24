@@ -141,7 +141,7 @@ function MM.Start(ctx)
 
 	local Nav = CityMap.Nav
 	local function redrawRoute()
-		CityMap.DrawPolyline(routeLayer, Nav.Route, S, Color3.fromRGB(80, 200, 255), 6, 15)
+		CityMap.DrawPolyline(routeLayer, Nav.Route, S, Color3.fromRGB(120, 215, 255), 3, 15)
 	end
 	Nav.Changed.Event:Connect(redrawRoute)
 

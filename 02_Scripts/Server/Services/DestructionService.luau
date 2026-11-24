@@ -41,7 +41,9 @@ local function sound(parent, id, volume, speed)
 	s.SoundId = id
 	s.Volume = volume or 0.8
 	s.PlaybackSpeed = speed or 1
-	s.RollOffMaxDistance = 120
+	s.RollOffMode = Enum.RollOffMode.InverseTapered
+	s.RollOffMinDistance = 7
+	s.RollOffMaxDistance = 75
 	s.Parent = parent
 	s:Play()
 	task.delay(4, function()
@@ -265,7 +267,7 @@ function DestructionService.Strike(player, target)
 	local hp = (target:GetAttribute("Health") or 3) - damageOf(player)
 	target:SetAttribute("Health", math.max(0, hp))
 	target:SetAttribute("LastHitBy", player.UserId)
-	sound(glass, Crime.Sounds.Punch, 0.9, rng:NextNumber(0.9, 1.1))
+	sound(glass, Crime.Sounds.Punch, Crime.Sounds.Volume.Punch, rng:NextNumber(0.92, 1.06))
 	if kind and kind.OnHit then
 		task.spawn(kind.OnHit, player, target)
 	end
@@ -275,7 +277,7 @@ function DestructionService.Strike(player, target)
 	end
 	target:SetAttribute("State", "Broken")
 	shatter(target, glass)
-	sound(glass, Crime.Sounds.Glass, 1, 1)
+	sound(glass, Crime.Sounds.Glass, Crime.Sounds.Volume.Glass, 1)
 	if S.Log then
 		S.Log("Destroy", player, nil, tostring(target:GetAttribute("DKind")) .. " " .. target:GetFullName():sub(-40))
 	end

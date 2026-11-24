@@ -50,7 +50,7 @@ end
 -- Services laden
 local S = { Push = push, Log = log, Format = require(Shared.Format), Remotes = { Request = Request, Push = PushRemote, VehicleControl = VehicleControl, FireSpray = FireSpray } }
 -- Prompt 10: DealershipService (Autohaus/Garage/Tuning), PropertyService (Apartments), ActivityService (Downtown)
-for _, name in ipairs({ "DataService", "EconomyService", "InventoryService", "JobService", "PayrollService", "CharacterService", "InteractionService", "ShopService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VendingService", "DealerService", "AdminService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
+for _, name in ipairs({ "DataService", "EconomyService", "InventoryService", "JobService", "PayrollService", "CharacterService", "InteractionService", "ShopService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VendingService", "DealerService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
 	S[name] = require(ServicesFolder:WaitForChild(name))
 end
 S.DataService.SetPushRemote(PushRemote)
@@ -481,10 +481,6 @@ end
 A["Vending.Buy"] = function(player, p)
 	return S.VendingService.Buy(player, tbl(p))
 end
--- Update 3: Admin-Werkzeuge (Berechtigung prueft AdminService serverseitig per UserId)
-A["Admin.Do"] = function(player, p)
-	return S.AdminService.Do(player, p)
-end
 -- Prompt 15: Waffenschrank der Polizeiwache
 A["Police.Armory"] = function(player, p)
 	if typeof(tbl(p).ItemId) ~= "string" then
@@ -639,9 +635,9 @@ local LOGIN_OK = {
 	["Profile.Get"] = true, ["Character.Create"] = true, ["Character.Preview"] = true, ["Character.Info"] = true, ["Character.Enter"] = true,
 	["Phone.SaveSettings"] = true, ["Crime.State"] = true, ["Job.Info"] = true, ["Players.List"] = true,
 }
-local DETAINED_OK = { ["Profile.Get"] = true, ["Players.List"] = true, ["Job.Info"] = true, ["Admin.Do"] = true } -- Admin.Do: Berechtigung prueft AdminService (UserId)
+local DETAINED_OK = { ["Profile.Get"] = true, ["Players.List"] = true, ["Job.Info"] = true }
 -- Bewusstlose Spieler: nur Hilfe rufen, Krankenhaus, lesen
-local UNCONSCIOUS_OK = { ["Profile.Get"] = true, ["Medical.CallHelp"] = true, ["Medical.Respawn"] = true, ["Phone.Server"] = true, ["Job.Info"] = true, ["Admin.Do"] = true }
+local UNCONSCIOUS_OK = { ["Profile.Get"] = true, ["Medical.CallHelp"] = true, ["Medical.Respawn"] = true, ["Phone.Server"] = true, ["Job.Info"] = true }
 Request.OnServerInvoke = function(player, action, payload)
 	if typeof(action) ~= "string" or not A[action] then
 		return { ok = false, msg = "Unbekannte Aktion" }
@@ -679,7 +675,7 @@ end
 
 -- Start
 S.DataService.Start()
-for _, name in ipairs({ "JobService", "PayrollService", "CharacterService", "InteractionService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VendingService", "DealerService", "AdminService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
+for _, name in ipairs({ "JobService", "PayrollService", "CharacterService", "InteractionService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VendingService", "DealerService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
 	S[name].Start()
 end
 -- Interaktionspunkte der Polizeiwache
