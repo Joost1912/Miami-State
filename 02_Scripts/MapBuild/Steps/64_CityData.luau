@@ -161,11 +161,45 @@ return function()
 		end
 		return "{" .. table.concat(rows, ",") .. "}"
 	end
+	-- Gebaeude aus der echten Welt (nicht aus dem Plan): Grundriss jedes Gebaeudemodells, Hoehe fuer die Farbe
+	local footprints = {}
+	local function footprint(m)
+		local mn, mx, top = Vector3.one * 1e9, -Vector3.one * 1e9, -1e9
+		for _, p in ipairs(m:GetDescendants()) do
+			if p:IsA("BasePart") and p.Transparency < 0.9 and p.Size.Y > 2 and p.Name ~= "DriveRamp" then
+				local c, s = p.CFrame, p.Size
+				local e = Vector3.new(
+					math.abs(c.XVector.X) * s.X + math.abs(c.YVector.X) * s.Y + math.abs(c.ZVector.X) * s.Z,
+					math.abs(c.XVector.Y) * s.X + math.abs(c.YVector.Y) * s.Y + math.abs(c.ZVector.Y) * s.Z,
+					math.abs(c.XVector.Z) * s.X + math.abs(c.YVector.Z) * s.Y + math.abs(c.ZVector.Z) * s.Z
+				) / 2
+				mn, mx = mn:Min(c.Position - e), mx:Max(c.Position + e)
+			end
+		end
+		if mn.X < 1e8 and mx.Y > 8 and (mx.X - mn.X) * (mx.Z - mn.Z) > 150 and (mx.X - mn.X) < 330 and (mx.Z - mn.Z) < 330 then
+			table.insert(footprints, { (mn.X + mx.X) / 2, (mn.Z + mx.Z) / 2, mx.X - mn.X, mx.Z - mn.Z, 0, mx.Y })
+		end
+	end
+	for _, fn in ipairs({ "Buildings", "VariedBuildings", "CityInfill", "Infill", "Neighborhood", "PortTerminal" }) do
+		local f = map:FindFirstChild(fn)
+		for _, c in ipairs(f and f:GetChildren() or {}) do
+			if c:IsA("Model") and c.Name ~= "Palm" and c.Name ~= "Tree" and not c.Name:match("^Container") then
+				footprint(c)
+			end
+		end
+	end
+	for _, site in ipairs(map.Sites:GetChildren()) do
+		for _, c in ipairs(site:GetChildren()) do
+			if c:IsA("Model") and (c.Name:match("Building") or c.Name:match("^Store_") or c.Name:match("Showroom") or c.Name:match("HQ") or c.Name:match("^Gas")) then
+				footprint(c)
+			end
+		end
+	end
 	local src = table.concat({
 		"-- Generiert von Schritt 64_CityData aus dem Plan der neuen Stadt - nicht von Hand bearbeiten.",
 		"local G = {}",
 		"G.Roads = " .. list(Data.Roads),
-		"G.Buildings = " .. list(Data.Buildings),
+		"G.Buildings = " .. list(#footprints > 50 and footprints or Data.Buildings),
 		"G.Lots = " .. list(Data.Lots),
 		"G.Green = " .. list(Data.GreenMap),
 		"G.POI = " .. list(poi),
@@ -182,6 +216,6 @@ return function()
 	local ok, err = pcall(function()
 		HttpService:PostAsync("http://localhost:34872/save?path=Shared/Config/MapGeo.luau", src, Enum.HttpContentType.TextPlain)
 	end)
-	table.insert(out, string.format("Karte: %d Strassen, %d Gebaeude, %d Marker, %d Knoten | Repo: %s", #Data.Roads, #Data.Buildings, #poi, #Data.Nodes, ok and "gespeichert" or tostring(err)))
+	table.insert(out, string.format("Karte: %d Strassen, %d Gebaeude, %d Marker, %d Knoten | Repo: %s", #Data.Roads, #footprints, #poi, #Data.Nodes, ok and "gespeichert" or tostring(err)))
 	return table.concat(out, "\n")
 end

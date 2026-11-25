@@ -23,9 +23,9 @@ local COL = {
 
 -- Farben der grossen Karte (V)
 local ATLAS = {
-	Water = Color3.fromRGB(11, 31, 48), Land = Color3.fromRGB(27, 31, 39), Green = Color3.fromRGB(38, 66, 52),
+	Water = Color3.fromRGB(13, 38, 60), Land = Color3.fromRGB(29, 33, 41), Green = Color3.fromRGB(40, 72, 54),
 	Street = Color3.fromRGB(150, 158, 172), Highway = Color3.fromRGB(240, 196, 92), Casing = Color3.fromRGB(13, 16, 22),
-	Building = Color3.fromRGB(62, 69, 81), Tall = Color3.fromRGB(74, 83, 98),
+	Building = Color3.fromRGB(47, 54, 66), Tall = Color3.fromRGB(62, 71, 88),
 }
 
 -- Geometrie ------------------------------------------------------------------------------------------
@@ -123,15 +123,21 @@ function M.Build(container, s, opts)
 		end
 		rect(container, g[1], g[2], rw, rl, g[5], col, s, (g[6] == "Highway" or g[6] == "Ramp") and 5 or 4)
 	end
-	for _, g in ipairs(A and {} or G.Buildings) do
+	-- Gebaeude als ruhige Grundrisse (hohe Gebaeude etwas heller), wie bei einem Navi
+	for _, g in ipairs(G.Buildings) do
 		if not opts.minimal or g[3] * g[4] > 900 then
-			local f = rect(container, g[1], g[2], g[3], g[4], g[5], (g[6] or 0) > 60 and (A and A.Tall or COL.Tall) or (A and A.Building or COL.Building), s, 5)
+			local f = rect(container, g[1], g[2], g[3], g[4], g[5], (g[6] or 0) > 60 and (A and A.Tall or COL.Tall) or (A and A.Building or COL.Building), s, A and 2 or 5)
 			if opts.clean then
-				f.BackgroundTransparency = A and 0.45 or 0.7
+				f.BackgroundTransparency = A and 0 or 0.7
+			end
+			if A then
+				local c = Instance.new("UICorner")
+				c.CornerRadius = UDim.new(0, 1)
+				c.Parent = f
 			end
 		end
 	end
-	if not opts.minimal and not A then
+	if not opts.minimal then
 		for _, d in ipairs(D.Districts) do
 			local p = M.ToMap((d.X0 + d.X1) / 2, (d.Z0 + d.Z1) / 2, s)
 			local t = Instance.new("TextLabel")
@@ -140,9 +146,9 @@ function M.Build(container, s, opts)
 			t.Position = UDim2.fromOffset(p.X, p.Y)
 			t.Size = UDim2.fromOffset(300, 30)
 			t.Font = Enum.Font.GothamBlack
-			t.TextSize = A and 11 or (opts.clean and 18 or 22)
+			t.TextSize = A and 12 or (opts.clean and 18 or 22)
 			t.TextColor3 = opts.clean and Color3.fromRGB(220, 224, 232) or d.Color
-			t.TextTransparency = A and 0.5 or (opts.clean and 0.62 or 0.35)
+			t.TextTransparency = A and 0.62 or (opts.clean and 0.62 or 0.35)
 			t.TextStrokeTransparency = 0.6
 			t.Text = d.Name:upper()
 			t.ZIndex = 6
@@ -537,6 +543,7 @@ end
 -- Grosse Karte (V): breites Fenster in der Bildschirmmitte, schlichte Markierungen, keine Legende.
 -- Ein Klick auf einen Ort oder die Karte setzt sofort die Markierung mit Route; erneuter Klick auf das Ziel entfernt sie.
 local panel, minZoom, fillZoom, lastZoom, viewSize = nil, 1, 1, nil, Vector2.new(800, 500)
+local scaleBar, scaleText
 local markers, counters, districts = {}, {}, {}
 local statusBar, statusText
 local ZOOM_MAX = 6
@@ -642,6 +649,20 @@ local function applyView()
 	end
 	pan = Vector2.new(axis(pan.X, w, viewSize.X), axis(pan.Y, h, viewSize.Y))
 	canvas.Position = UDim2.fromOffset(pan.X, pan.Y)
+	if scaleBar then
+		-- Massstab: runde Meterzahl, die 60 bis 140 Pixel breit ist (1 Stud = 0.28 m)
+		local pxPerM = BASE * zoom / 0.28
+		local meters = 50
+		for _, m in ipairs({ 50, 100, 200, 250, 500, 1000 }) do
+			if m * pxPerM >= 60 then
+				meters = m
+				break
+			end
+			meters = m
+		end
+		scaleBar.Size = UDim2.fromOffset(meters * pxPerM, 3)
+		scaleText.Text = meters >= 1000 and (meters / 1000 .. " km") or (meters .. " m")
+	end
 	if zoom ~= lastZoom then
 		lastZoom = zoom
 		refreshMarkers()
@@ -829,6 +850,12 @@ local function buildScreen()
 			centerOn(p.X, p.Z)
 		end
 	end)
+	-- Kompass und Massstab unten links
+	local compass = UI.new("TextLabel", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 15, 1, -15), Size = UDim2.fromOffset(32, 32), BackgroundColor3 = BG, BackgroundTransparency = 0.1, Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = Color3.fromRGB(255, 96, 96), Text = "N", ZIndex = 35, Parent = panel })
+	UI.corner(compass, 16)
+	local scaleBox = UI.new("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 56, 1, -15), Size = UDim2.fromOffset(170, 32), BackgroundTransparency = 1, ZIndex = 35, Parent = panel })
+	scaleBar = UI.new("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, -6), Size = UDim2.fromOffset(80, 3), BackgroundColor3 = Color3.fromRGB(230, 234, 240), BorderSizePixel = 0, ZIndex = 36, Parent = scaleBox })
+	scaleText = UI.new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 16), Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = Color3.fromRGB(220, 226, 234), TextXAlignment = Enum.TextXAlignment.Left, TextStrokeTransparency = 0.6, Text = "", ZIndex = 36, Parent = scaleBox })
 	-- Ziel-Leiste unten mittig: nur sichtbar, wenn eine Markierung gesetzt ist
 	statusBar = UI.new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -15), Size = UDim2.fromOffset(340, 36), BackgroundColor3 = BG, BackgroundTransparency = 0.08, Visible = false, Active = true, ZIndex = 35, Parent = panel })
 	UI.corner(statusBar, 9)

@@ -14,7 +14,7 @@ local Economy = require(Shared.Config.Economy)
 local Items = require(Shared.Config.Items)
 
 local DataService = {}
-DataService.SCHEMA_VERSION = 8
+DataService.SCHEMA_VERSION = 9
 DataService.STORE_NAME = "MiamiState_Players_v1"
 
 local LOCK_TIMEOUT = 600 -- Sekunden: verwaiste Locks (Server-Absturz) verfallen
@@ -172,6 +172,10 @@ local function migrate(data)
 				data.Inventory.Items[id] = nil
 			end
 		end
+	end
+	-- Schema 9: Das Smartphone ist fest eingebaut und kein Inventar-Gegenstand mehr
+	if (data.Version or 1) < 9 and data.Inventory and data.Inventory.Items then
+		data.Inventory.Items.Phone = nil
 	end
 	data.Version = DataService.SCHEMA_VERSION
 	return data

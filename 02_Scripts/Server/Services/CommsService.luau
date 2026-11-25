@@ -291,18 +291,12 @@ function C.Call(player, p)
 	if not to or to == player then
 		return false, "Teilnehmer nicht erreichbar"
 	end
-	if S.InventoryService.Count(player, "Phone") < 1 then
-		return false, "Kein Smartphone"
-	end
 	if inCall[player] then
 		return false, "Du telefonierst bereits"
 	end
 	if inCall[to] then
 		logCall(to, player, "Missed", 0)
 		return false, rpName(to) .. " ist besetzt"
-	end
-	if S.InventoryService.Count(to, "Phone") < 1 then
-		return false, "Teilnehmer nicht erreichbar"
 	end
 	local id = HttpService:GenerateGUID(false)
 	local call = { Id = id, From = player, To = to, State = "Ringing", Started = os.time(), Wires = {} }

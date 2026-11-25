@@ -18,10 +18,6 @@ Shops.Catalogs = {
 		Title = "Sunset Barbers", Subtitle = "Friseur - Frisur, Haarfarbe, Bart und Augenbrauen", Kind = "Barber", Icon = "✂", Color = rgb(90, 160, 220),
 		Items = {},
 	},
-	Mart = {
-		Title = "Tankstellen-Shop", Kind = "Retail", Icon = "⛽", Color = rgb(230, 150, 50),
-		Items = { { Id = "Cookie", Price = 4 }, { Id = "RushEnergy", Price = 5 }, { Id = "Bandage", Price = 15 }, { Id = "Medkit", Price = 75 }, { Id = "Phone", Price = 400 }, { Id = "Flashlight", Price = 25 } },
-	},
 	Supermarket = {
 		Title = "Freshway Market", Subtitle = "Supermarkt - Alltag, Cookies & Energy", Kind = "Retail", Icon = "🛒", Color = rgb(70, 170, 90),
 		Items = {
@@ -99,7 +95,7 @@ Shops.Catalogs = {
 	},
 	Electronics = {
 		Title = "Elektronik", Kind = "Retail", Icon = "📱", Color = rgb(80, 130, 230),
-		Items = { { Id = "Phone", Price = 400 }, { Id = "Flashlight", Price = 20 } },
+		Items = { { Id = "Flashlight", Price = 20 } },
 	},
 	Hardware = {
 		Title = "Gulf Coast Supply", Subtitle = "Werkzeugladen - Werkzeug & Baubedarf", Kind = "Retail", Icon = "🔧", Color = rgb(230, 170, 40),
@@ -164,7 +160,6 @@ Shops.RemovedFood = {
 -- Update 7: Essens-, Kleidungs-, Friseur- und kleine Fachlaeden sind aus der Stadt entfernt und hier nicht mehr zugeordnet.
 -- Ladenname -> Katalog
 Shops.ByName = {
-	GasStationShop = "Mart",
 	["GULF COAST SUPPLY"] = "Hardware",
 	-- Prompt 08
 	["SUNCOAST ARMS"] = "GunStore",

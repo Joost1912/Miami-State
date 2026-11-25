@@ -170,8 +170,8 @@ A["Bank.Transfer"] = function(player, p)
 	if typeof(p) ~= "table" then
 		return false, "Ungueltig"
 	end
-	-- Ueberweisung: am Geldautomaten oder mobil per Banking-App (Smartphone im Inventar)
-	if not atATM(player) and not (p.Mobile == true and S.InventoryService.Count(player, "Phone") > 0) then
+	-- Ueberweisung: am Geldautomaten oder mobil per Banking-App (Smartphone hat jeder)
+	if not atATM(player) and p.Mobile ~= true then
 		return false, "Kein Geldautomat in der Naehe"
 	end
 	local target = playerByUserId(p.Target)

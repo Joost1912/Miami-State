@@ -18,7 +18,7 @@ Items.Categories = {
 }
 
 Items.Defs = {
-	Phone = { Name = "Smartphone", Category = "Tools", Stack = 1, Desc = "Dein Telefon. Funktionen folgen." },
+	-- Das Smartphone ist fest eingebaut (Taste U) und kein Inventar-Gegenstand mehr
 	Flashlight = { Name = "Taschenlampe", Category = "Tools", Stack = 1, Desc = "Leuchtet im Dunkeln." },
 	Wrench = { Name = "Schraubenschluessel", Category = "Tools", Stack = 1, Desc = "Fuer Reparaturen." },
 	Handcuffs = { Name = "Handschellen", Category = "Tools", Stack = 2, Police = true, Desc = "Dienstausruestung. Festnahme ueber das Interaktionsmenue (X)." },
@@ -141,6 +141,6 @@ Items.Defs = {
 
 Items.MaxSlots = 32 -- Prompt 15: mehr Platz fuer einzelne Beutestuecke
 
-Items.StartInventory = { Phone = 1, IDCard = 1, DriversLicense = 1, WaterBottle = 2, Snack = 2, Bandage = 1 }
+Items.StartInventory = { IDCard = 1, DriversLicense = 1, WaterBottle = 2, Snack = 2, Bandage = 1 }
 
 return Items
