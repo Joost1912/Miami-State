@@ -25,7 +25,8 @@ local activities = {}
 local bank = { State = "Ready", Crew = {}, CallId = nil }
 local jeweler = { CallId = nil, BrokenAt = 0 }
 local rng = Random.new()
-local lootAllowed -- unten definiert, gilt fuer Bank und Juwelier
+local lootAllowed -- unten definiert, gilt fuer Bank, Juwelier und Villa
+local providers = { Active = {}, Inside = {}, Reset = {} } -- weitere Tatorte (z. B. VillaHeistService)
 
 function CrimeService.Init(services)
 	S = services
@@ -794,6 +795,12 @@ function CrimeService.ActiveForPolice()
 		end
 		table.insert(list, { Id = "Jeweler", Name = Crime.Jeweler.Name, State = "Vitrinen eingeschlagen", Crew = 0, CallId = jeweler.CallId, X = jp.X, Z = jp.Z, Since = jeweler.BrokenAt })
 	end
+	for _, fn in ipairs(providers.Active) do
+		local e = fn()
+		if e then
+			table.insert(list, e)
+		end
+	end
 	return list
 end
 
@@ -803,7 +810,34 @@ end
 
 -- Im Tresorraum wird keine Login-Position gespeichert (die Tuer kann beim naechsten Betreten zu sein)
 function CrimeService.InVault(player)
-	return inZone(player, bankZone(), 1)
+	if inZone(player, bankZone(), 1) then
+		return true
+	end
+	for _, fn in ipairs(providers.Inside) do
+		if fn(player) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Weitere Tatorte haengen sich hier ein (Polizei-Liste, Login-Schutz, Test-Reset) und nutzen dieselben Helfer
+function CrimeService.AddSite(handlers)
+	for k, fn in pairs(handlers) do
+		table.insert(providers[k], fn)
+	end
+end
+function CrimeService.Status(id)
+	return status(id)
+end
+function CrimeService.MinPolice(n)
+	return minPolice(n)
+end
+function CrimeService.Ledger(...)
+	return ledger(...)
+end
+function CrimeService.LootAllowed(player, part)
+	return lootAllowed(player, part)
 end
 
 function CrimeService.OnArrest(player)
@@ -842,6 +876,9 @@ function CrimeService._resetAll()
 		end
 	end
 	resetBank()
+	for _, fn in ipairs(providers.Reset) do
+		fn()
+	end
 	table.clear(lastAlert)
 end
 

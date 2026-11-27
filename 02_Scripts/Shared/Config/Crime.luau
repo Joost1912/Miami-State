@@ -79,6 +79,26 @@ Crime.Bank = {
 	CallCategory = "BankRobbery", CallName = "10-90 Bankueberfall - Miami State Bank",
 }
 
+-- Villa Del Mar: Einbruch nur nachts. Tagsueber ist das Anwesen abgeschlossen und bewacht.
+-- Ablauf: Tor aufbrechen (E halten) -> ins Haus per Glasfront einschlagen (F) oder Sprengsatz an der Haustuer
+-- -> Alarm + Polizei -> Tresore knacken (E halten) -> Beute einzeln einpacken.
+Crime.Villa = {
+	Name = "Villa Del Mar",
+	ArmedFrom = 21, ArmedTo = 5, -- Spieluhr: Alarmanlage scharf, nur dann ist ein Einbruch moeglich
+	GateHold = 5, -- Tor aufbrechen (leise, noch kein Alarm)
+	WindowHealth = 6, -- Treffer bis die Glasfront bricht (Schlaeger: weniger)
+	BombItem = "BankBomb", FuseSeconds = 8, PlantHold = 2.5, -- Sprengsatz an der Haustuer
+	SafeHold = 7, -- Tresor knacken
+	LootHold = 0.8,
+	MinPolice = 1,
+	Cooldown = 1500, -- 25 Minuten bis die Villa wieder gesichert und gefuellt ist (fruehestens in der naechsten Nacht)
+	PlayerCooldown = 1800,
+	CashBundle = { 320, 560 },
+	Valuables = { "LootWatch", "LootNecklace", "LootBracelet", "GoldBar" },
+	CallCategory = "VillaBurglary", CallName = "10-62 Einbruch - Villa Del Mar",
+}
+Crime.Stars.Villa = 3
+
 -- Essensautomaten: kaufen oder aufbrechen
 Crime.Vending = {
 	Health = 3, -- Treffer bis die Scheibe bricht

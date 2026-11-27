@@ -337,7 +337,7 @@ function C.StartHeistHUD(ctx, folder)
 	local UIS = game:GetService("UserInputService")
 	PPS.PromptTriggered:Connect(function(prompt)
 		local item = prompt.Parent
-		if item and (CollectionService:HasTag(item, "BankLoot") or CollectionService:HasTag(item, "JewelItem")) then
+		if item and (CollectionService:HasTag(item, "BankLoot") or CollectionService:HasTag(item, "JewelItem") or CollectionService:HasTag(item, "VillaLoot")) then
 			PPS.Enabled = false
 			task.delay(0.18, function()
 				local t0 = os.clock()
@@ -397,7 +397,7 @@ function C.StartHeistHUD(ctx, folder)
 			g.Transparency = seq
 		end
 		local state = active:GetAttribute("State")
-		if active.Name == "Bank" and state == "Fuse" then
+		if (active.Name == "Bank" or active.Name == "Villa") and state == "Fuse" then
 			info.Text = string.format("Sprengung in %d s", math.max(0, (active:GetAttribute("FuseAt") or 0) - os.time()))
 		elseif active.Name == "Bank" and state == "Open" and not active:GetAttribute("GateOpen") then
 			info.Text = "Gitter aufbrechen  ·  Beute " .. (active:GetAttribute("LootTaken") or 0) .. " / " .. (active:GetAttribute("LootTotal") or 0)

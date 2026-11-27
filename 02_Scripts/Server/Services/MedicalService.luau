@@ -124,9 +124,18 @@ local function refresh(player)
 end
 
 -- Schaden zufuegen (einzige Schadensquelle der Spielsysteme)
+-- Admin-Bewegung (Vantage Fly/Noclip, plus kurze Schonzeit danach): kein Sturz-, Unfall- oder Umgebungsschaden
+local function adminMoving(player)
+	return player:GetAttribute("AdminFly") == true or player:GetAttribute("AdminNoclip") == true or (player:GetAttribute("AdminMoveUntil") or 0) > os.time()
+end
+MedicalService.AdminMoving = adminMoving
+
 function MedicalService.Damage(player, amount, cause)
 	local h = hum(player)
 	if not h or h.Health <= 0 or typeof(amount) ~= "number" or amount <= 0 then
+		return
+	end
+	if typeof(player) == "Instance" and adminMoving(player) then
 		return
 	end
 	if player:GetAttribute("Injury") == "Unconscious" or player:GetAttribute("Jailed") then
@@ -553,7 +562,7 @@ local lastVehVel = setmetatable({}, { __mode = "k" })
 local function scanFalls()
 	for _, p in ipairs(Players:GetPlayers()) do
 		local r, h = root(p), hum(p)
-		if r and h and h.Health > 0 and not h.SeatPart and not carries[p] then
+		if r and h and h.Health > 0 and not h.SeatPart and not carries[p] and not adminMoving(p) then
 			local vy = r.AssemblyLinearVelocity.Y
 			local prev = lastVy[p]
 			if prev and prev < -CFG.FallDamageSpeed and vy > -12 then

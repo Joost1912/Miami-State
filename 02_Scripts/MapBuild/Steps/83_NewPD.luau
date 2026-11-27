@@ -282,14 +282,6 @@ return function(Kit)
 			B("BollardLed", x - 0.47, x + 0.47, G + 2.5, G + 2.75, -35.52, -34.58, BLUE, M.Neon, DECOR)
 		end
 	end
-	-- Fahnen
-	for i, x in ipairs({ -44, 4 }) do
-		B("FlagBase", x - 1, x + 1, G, G + 0.8, -55, -53, STEEL, M.Concrete)
-		local pole = Kit.part(root, "FlagPole", Vector3.new(36, 0.42, 0.42), CFrame.new(x, G + 18, -54) * CFrame.Angles(0, 0, math.rad(90)), rgb(214, 216, 220), M.Metal)
-		pole.Shape = Enum.PartType.Cylinder
-		B("Flag", x + 0.25, x + 8, G + 29.5, G + 34.5, -54.05, -53.95, i == 1 and NAVY or rgb(206, 50, 54), M.Fabric, DECOR)
-		B("FlagBand", x + 0.25, x + 8, G + 31.4, G + 32.6, -54.08, -53.92, WHITE, M.Fabric, DECOR)
-	end
 	-- Gesicherter Hof: Zaun, Schranken
 	local function fence(ax, az, bx, bz)
 		local a, b = Vector3.new(ax, G + 5, az), Vector3.new(bx, G + 5, bz)
@@ -682,9 +674,10 @@ return function(Kit)
 		put(d, CFrame.new(30, y, -80))
 	end
 	for _, d in ipairs(byType("PoliceDuty")) do
-		B("DutyTerminal", -70.8, -68.4, FLOOR, FLOOR + 6, -132, -129, DARK, M.Metal).Parent = root
-		B("DutyScreen", -71, -70.8, FLOOR + 3, FLOOR + 5.4, -131.6, -129.4, rgb(70, 160, 240), M.Neon, DECOR).Parent = root
-		put(d, CFrame.new(-71.4, FLOOR + 4, -130.5))
+		-- Dienstantritt direkt vor dem Empfang in der Lobby
+		B("DutyTerminal", -43.2, -40.8, FLOOR, FLOOR + 6, -100.4, -97.6, DARK, M.Metal).Parent = root
+		B("DutyScreen", -43, -41, FLOOR + 3, FLOOR + 5.4, -97.6, -97.5, rgb(70, 160, 240), M.Neon, DECOR).Parent = root
+		put(d, CFrame.new(-42, FLOOR + 4, -97))
 	end
 	for _, d in ipairs(byType("PoliceGarage")) do
 		B("GarageTerminal", 61.2, 63.2, FLOOR, FLOOR + 5.4, -124, -121.6, DARK, M.Metal).Parent = root

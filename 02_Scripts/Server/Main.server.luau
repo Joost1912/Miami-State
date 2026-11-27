@@ -50,7 +50,7 @@ end
 -- Services laden
 local S = { Push = push, Log = log, Format = require(Shared.Format), Remotes = { Request = Request, Push = PushRemote, VehicleControl = VehicleControl, FireSpray = FireSpray } }
 -- Prompt 10: DealershipService (Autohaus/Garage/Tuning), PropertyService (Apartments), ActivityService (Downtown)
-for _, name in ipairs({ "DataService", "EconomyService", "InventoryService", "JobService", "PayrollService", "CharacterService", "InteractionService", "ShopService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VendingService", "DealerService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
+for _, name in ipairs({ "DataService", "EconomyService", "InventoryService", "JobService", "PayrollService", "CharacterService", "InteractionService", "ShopService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VillaHeistService", "VendingService", "DealerService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
 	S[name] = require(ServicesFolder:WaitForChild(name))
 end
 S.DataService.SetPushRemote(PushRemote)
@@ -675,7 +675,7 @@ end
 
 -- Start
 S.DataService.Start()
-for _, name in ipairs({ "JobService", "PayrollService", "CharacterService", "InteractionService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VendingService", "DealerService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
+for _, name in ipairs({ "JobService", "PayrollService", "CharacterService", "InteractionService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VillaHeistService", "VendingService", "DealerService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
 	S[name].Start()
 end
 -- Interaktionspunkte der Polizeiwache
@@ -853,7 +853,12 @@ if game:GetService("RunService"):IsStudio() then
 	end
 	function C.CrimeReset()
 		S.CrimeService._resetAll()
-		return "Bank/Vitrinen zurueckgesetzt"
+		return "Bank/Vitrinen/Villa zurueckgesetzt"
+	end
+	-- Villa-Test: Spieluhr setzen (z. B. 23 = Alarmanlage scharf, 12 = Tag)
+	function C.SetClock(hour)
+		game:GetService("Lighting").ClockTime = hour
+		return "Uhrzeit " .. tostring(hour) .. " | Villa scharf: " .. tostring(S.VillaHeistService.Armed()) .. " | Status " .. S.VillaHeistService.State()
 	end
 	function C.FenceSell(itemId)
 		local ok, msg = S.CrimeService.Fence(Players:GetPlayers()[1], itemId)
@@ -945,6 +950,7 @@ if game:GetService("RunService"):IsStudio() then
 		local p = Players:GetPlayers()[1]
 		S.DataService.Mutate(p, "Test", function(d)
 			d.Crime.Cooldowns.Bank = nil
+			d.Crime.Cooldowns.Villa = nil
 			d.Crime.CapEarned = math.max(0, (d.Crime.CapEarned or 0) - (capDelta or 0))
 			d.Crime.BlackMoney = 0
 			d.Record.WantedLevel, d.Record.WantedUntil, d.Record.Wanted, d.Record.WantedReason, d.Record.WantedRemaining = 0, 0, false, "", 0

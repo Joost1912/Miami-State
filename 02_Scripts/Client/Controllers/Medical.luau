@@ -41,6 +41,10 @@ local function setPose(lying)
 			root.AssemblyAngularVelocity = Vector3.zero
 		end)
 	else
+		-- im Admin-Flug bleibt der Schwebezustand erhalten (sonst "laeuft" man in der Luft und stuerzt)
+		if Players.LocalPlayer:GetAttribute("AdminFly") then
+			return
+		end
 		hum.PlatformStand = false
 		local _, y = root.CFrame:ToOrientation()
 		root.CFrame = CFrame.new(root.Position + Vector3.new(0, 2.5, 0)) * CFrame.Angles(0, y, 0)

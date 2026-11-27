@@ -81,7 +81,7 @@ Items.Defs = {
 	LootEarrings = { Name = "Ohrringe (gestohlen)", Category = "Loot", Stack = 10, Illegal = true, Value = 550, Desc = "Aus einer Juwelier-Vitrine. Nur beim Hehler verwertbar." },
 	GoldBar = { Name = "Goldbarren", Category = "Loot", Stack = 8, Illegal = true, Value = 2500, Desc = "Aus dem Tresor der Miami State Bank. Nur beim Hehler verwertbar." },
 	-- Prompt 15: illegale Gegenstaende (nur beim Dealer). Illegal = immer beschlagnahmbar, Verlust bei Inhaftierung
-	BankBomb = { Name = "Sprengsatz", Category = "Tools", Stack = 2, Illegal = true, Desc = "Oeffnet den Tresor der Miami State Bank. Am Tresor anbringen (E halten)." },
+	BankBomb = { Name = "Sprengsatz", Category = "Tools", Stack = 2, Illegal = true, Desc = "Oeffnet den Tresor der Miami State Bank oder die Haustuer der Villa Del Mar (nachts). Anbringen mit E halten." },
 	ViperPistol = { Name = "Viper .50", Category = "Weapons", Stack = 1, Illegal = true, Weapon = { Ammo = "Ammo50", Mag = 7, Class = "Handgun" }, Desc = "Schwere Pistole vom Schwarzmarkt (Spielgegenstand)." },
 	MP5 = { Name = "MP5", Category = "Weapons", Stack = 1, Illegal = true, Weapon = { Ammo = "Ammo9mm", Mag = 30, Class = "SMG" }, Desc = "Maschinenpistole vom Schwarzmarkt (Spielgegenstand)." },
 	MicroSMG = { Name = "Micro-SMG", Category = "Weapons", Stack = 1, Illegal = true, Weapon = { Ammo = "Ammo9mm", Mag = 20, Class = "SMG" }, Desc = "Kompakte Maschinenpistole vom Schwarzmarkt (Spielgegenstand)." },

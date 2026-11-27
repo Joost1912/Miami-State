@@ -498,7 +498,9 @@ function Work.StartShift(player, depotInst)
 	end
 	local s = { Job = jobId, Seq = 0, Started = os.time() }
 	if job.Vehicle then
-		local pad
+		-- naechster freier Stellplatz zum Spieler (er steht am Depot-Terminal)
+		local pad, best
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 		for _, p in ipairs(tagged("WorkVehiclePad", "JobId", jobId)) do
 			local free = true
 			for _, v in ipairs(workspace:FindFirstChild("Vehicles") and workspace.Vehicles:GetChildren() or {}) do
@@ -507,9 +509,9 @@ function Work.StartShift(player, depotInst)
 					free = false
 				end
 			end
-			if free then
-				pad = p
-				break
+			local dist = root and (root.Position - p.Position).Magnitude or 0
+			if free and (not best or dist < best) then
+				pad, best = p, dist
 			end
 		end
 		if not pad then
