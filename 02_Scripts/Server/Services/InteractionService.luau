@@ -20,6 +20,14 @@ function InteractionService.Init(services)
 	Services = services
 end
 
+-- Studio-Tests: Interaktion serverseitig ausloesen (MiamiDebug "Interact")
+function InteractionService._fire(player, inst)
+	local h = handlers[inst:GetAttribute("InteractType")]
+	if h then
+		return h(player, inst)
+	end
+end
+
 function InteractionService.Register(kind, fn)
 	handlers[kind] = fn
 end

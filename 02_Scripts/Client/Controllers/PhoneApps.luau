@@ -481,16 +481,12 @@ openFactions = function()
 	txt(cur, string.format("Gehalt: %s alle %d Min.%s", money(f.Ranks[d.Job.Rank].Salary), (info.PayInterval or 600) // 60, f.DutyRequired and " (nur im Dienst)" or ""), 12, T().Muted)
 	if d.Job.Faction ~= "Civilian" then
 		local r = row(cur)
-		btn(r, d.Job.OnDuty and "Dienst beenden" or "Dienst antreten", d.Job.OnDuty and "secondary" or "primary", function()
-			if ctx.Request("Job.SetDuty", { On = not ctx.Profile.Job.OnDuty }).ok then
+		btn(r, "Schicht beenden", "danger", function()
+			if ctx.Request("Job.EndShift").ok then
 				later(openFactions)
 			end
 		end)
-		confirmBtn(r, "Fraktion verlassen", "Wirklich?", "danger", function()
-			if ctx.Request("Job.Resign").ok then
-				later(openFactions)
-			end
-		end)
+		txt(cur, "Rang und Dienstzeit bleiben gespeichert.", 11, T().Muted)
 	else
 		section(c, "Zivile Rolle waehlen")
 		local r = row(c)
@@ -1157,14 +1153,12 @@ local function factionApp(kind)
 			end
 			txt(s, "Gehalt: " .. money(Factions[f].Ranks[d.Rank].Salary) .. " / 10 Min.", 12, T().Success)
 			txt(s, "Im Dienst: " .. onDuty, 12)
-			btn(c, d.OnDuty and "Dienst beenden" or "Dienst antreten", d.OnDuty and "danger" or "primary", function()
-				if ctx.Request("Job.SetDuty", { On = not d.OnDuty }).ok then
-					again()
+			-- Schicht beenden geht jederzeit (Rang und Dienstzeit bleiben gespeichert)
+			btn(c, d.OnDuty and "Schicht beenden" or "Schicht am Empfang der Wache beginnen", d.OnDuty and "danger" or "secondary", function()
+				if d.OnDuty and ctx.Request("Job.EndShift").ok then
+					later(openFactions)
 				end
 			end, true).Size = UDim2.new(1, -4, 0, 36)
-			if not d.AtStation and not d.OnDuty then
-				txt(c, "Dienstantritt nur am Dienst-Terminal der Wache.", 11, T().Warning)
-			end
 			local cs = input(c, "Rufzeichen", d.Callsign)
 			btn(c, "Rufzeichen speichern", "secondary", function()
 				if ctx.Request(kind .. ".SetCallsign", { Callsign = cs.Text }).ok then

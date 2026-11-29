@@ -116,16 +116,21 @@ end
 local POLICE_UNIFORM = {
 	Prefix = "PD_",
 	Torso = NAVY, Legs = NAVY_DARK,
+	-- Hemd + Hose aus dem Creator Store (amerikanischer Streifendienst, nur Bild-IDs; Quelle: Quarantine.Clothing)
+	Shirt = 535806099, Pants = 470498285,
 	Parts = {
 		{ "Cap", "HatAttachment", Vector3.new(1.3, 0.45, 1.4), NAVY_DARK, "Fabric", CFrame.new(0, -0.15, 0) },
 		{ "CapBadge", "HatAttachment", Vector3.new(0.35, 0.35, 0.08), GOLD, "Foil", CFrame.new(0, -0.2, 0.72) },
-		{ "Badge", "BodyFrontAttachment", Vector3.new(0.4, 0.45, 0.08), GOLD, "Foil", CFrame.new(-0.35, -0.35, 0.05) },
 		{ "Belt", "WaistCenterAttachment", Vector3.new(2.15, 0.35, 1.15), Color3.fromRGB(20, 20, 22), "Leather" },
 		{ "Radio", "LeftCollarAttachment", Vector3.new(0.3, 0.5, 0.2), Color3.fromRGB(30, 30, 32), "Plastic", CFrame.new(0, -0.2, 0.25) },
 	},
 }
 local function applyUniform(player)
-	S.UniformService.Apply(player, POLICE_UNIFORM)
+	local spec = S.UniformService.ForDepartment(POLICE_UNIFORM, "Police", player)
+	if not spec then
+		return S.UniformService.ApplyBadgeOnly(player, "PD_", GOLD)
+	end
+	S.UniformService.Apply(player, spec)
 end
 local function removeUniform(player)
 	S.UniformService.Remove(player, "PD_")

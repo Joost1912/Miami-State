@@ -81,6 +81,8 @@ return function(Kit)
 			d.Name = "HullName"
 		end
 	end
+	-- 80 %: so bleiben Decks-Kraene und Container unter den Kranauslegern (Laufkatze ab y=87)
+	ship:ScaleTo(0.8)
 	-- Laengsachse = Rumpf, Richtung zu den Aufbauten
 	local hcf, hsize = ship.Hull:GetBoundingBox()
 	local axis = (hsize.Z >= hsize.X) and hcf.LookVector or hcf.RightVector
@@ -99,6 +101,18 @@ return function(Kit)
 	ship:PivotTo(to * from:Inverse() * ship:GetPivot())
 	ship:PivotTo(ship:GetPivot() + Vector3.new(0, KEEL - lowest(ship.Hull), 0))
 	ship.Parent = harbor
+	-- Greifer der Hafenkraene ueber die Containerstapel heben (hingen sonst mitten in der Ladung)
+	local cont = ship:FindFirstChild("Containers")
+	local ccf, csize = cont:GetBoundingBox()
+	local clear = ccf.Y + csize.Y / 2 + 4
+	for _, crane in ipairs(harbor:GetChildren()) do
+		if crane.Name:match("^PortCrane") then
+			local sp = crane:FindFirstChild("Spreader", true)
+			if sp then
+				sp.Position = Vector3.new(sp.Position.X, clear + sp.Size.Y / 2, sp.Position.Z)
+			end
+		end
+	end
 	local scf, ssize = ship:GetBoundingBox()
 	table.insert(report, string.format("Containerschiff %.0f Studs lang bei x=%.0f z=%.0f", math.max(ssize.X, ssize.Z), scf.X, scf.Z))
 	task.wait()

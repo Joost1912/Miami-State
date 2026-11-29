@@ -201,7 +201,10 @@ local function onDutyChanged(player)
 		lastFaction[player] = f
 		ensureIdentity(player)
 		player:SetAttribute("UnitStatus", "10-8")
-		S.UniformService.Apply(player, cfgOf(f).Uniform)
+		local spec = S.UniformService.ForDepartment(cfgOf(f).Uniform, f, player)
+		if spec then
+			S.UniformService.Apply(player, spec)
+		end
 		giveTools(player, f)
 		if cfgOf(f).Supplies then
 			giveSupplies(player, f)
@@ -384,7 +387,10 @@ function RescueService.Start()
 			local f = RescueService.Member(player, true)
 			if f then
 				S.UniformService.Forget(player)
-				S.UniformService.Apply(player, cfgOf(f).Uniform)
+				local spec = S.UniformService.ForDepartment(cfgOf(f).Uniform, f, player)
+				if spec then
+					S.UniformService.Apply(player, spec)
+				end
 				giveTools(player, f)
 			end
 		end)

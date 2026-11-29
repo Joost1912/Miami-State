@@ -62,7 +62,7 @@ Crime.Jeweler = {
 	CallCategory = "JewelryRobbery", CallName = "10-90 Juwelierueberfall - Miami Gold Jewelers",
 }
 
--- Bank: Sprengsatz am Tresor, danach Beute einzeln einpacken
+-- Bank: nur noch per Tresorbohrer (Sprengsatz an der Bank abgeschafft), danach Beute einzeln einpacken
 Crime.Bank = {
 	Name = "Miami State Bank",
 	BombItem = "BankBomb",
@@ -76,8 +76,28 @@ Crime.Bank = {
 	-- Beute im Tresor (Positionen im Modell): Cash = Schwarzgeld je Stapel, Gold = Goldbarren, Jewelry = Schmuckschatulle
 	CashBundle = { 260, 420 }, -- je einzelnem Geldbuendel
 	JewelBox = { "LootNecklace", "LootWatch", "LootRing" }, -- zufaelliges Stueck je Schatulle
+	CartBundle = { 900, 1400 }, -- je Geldwagen (vorne im Tresorraum, vor dem Gitter)
+	-- Tresorbohrer (Taste G halten): stiller Alarm erst nach SilentAlarm s,
+	-- keine Verletzten, dafuer langsamer. Polizei im Dienst kann den Bohrer abbauen (dann bleibt der Tresor zu).
+	DrillItem = "VaultDrill",
+	DrillHold = 3,
+	DrillSeconds = 30,
+	SilentAlarm = 20,
 	CallCategory = "BankRobbery", CallName = "10-90 Bankueberfall - Miami State Bank",
 }
+
+-- Geldautomaten aufbrechen (Brechstange aus dem Baumarkt, Taste G halten). Automat danach ausser Betrieb, Bargeld als Schwarzgeld.
+Crime.ATM = {
+	Item = "Crowbar",
+	Hold = 8,
+	Cash = { 500, 950 },
+	ResetSeconds = 900, -- 15 Minuten ausser Betrieb
+	MinPolice = 1,
+	PlayerCooldown = 600,
+	AlertCooldown = 45,
+	CallCategory = "ATMRobbery", CallName = "10-90 Geldautomat aufgebrochen",
+}
+Crime.Stars.ATM = 2
 
 -- Villa Del Mar: Einbruch nur nachts. Tagsueber ist das Anwesen abgeschlossen und bewacht.
 -- Ablauf: Tor aufbrechen (E halten) -> ins Haus per Glasfront einschlagen (F) oder Sprengsatz an der Haustuer

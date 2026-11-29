@@ -77,6 +77,7 @@ Police.CallCategories = {
 	{ Id = "BankRobbery", Name = "Bankueberfall", Services = { "Police" }, Priority = 1, System = true },
 	{ Id = "JewelryRobbery", Name = "Juwelierueberfall", Services = { "Police" }, Priority = 1, System = true },
 	{ Id = "VillaBurglary", Name = "Einbruch Villa", Services = { "Police" }, Priority = 1, System = true },
+	{ Id = "ATMRobbery", Name = "Geldautomat aufgebrochen", Services = { "Police" }, Priority = 2, System = true },
 	{ Id = "VendingRobbery", Name = "Automat aufgebrochen", Services = { "Police" }, Priority = 3, System = true }, -- Prompt 15
 	{ Id = "Assault", Name = "Koerperverletzung", Services = { "Police", "EMS" }, Priority = 1 },
 	{ Id = "Theft", Name = "Diebstahl", Services = { "Police" }, Priority = 2 },

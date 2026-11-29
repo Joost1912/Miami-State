@@ -44,18 +44,16 @@ function J.Open(ctx)
 	if d.Job.Faction ~= "Civilian" then
 		local row = UI.new("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 72), Size = UDim2.new(1, 0, 0, 36), Parent = cur })
 		UI.list(row, 8, true)
-		local duty = UI.button(row, d.Job.OnDuty and "DIENST BEENDEN" or "DIENST ANTRETEN", d.Job.OnDuty and "secondary" or "primary", { Size = UDim2.new(0.5, -4, 1, 0), TextSize = 13 })
-		duty.MouseButton1Click:Connect(function()
-			if ctx.Request("Job.SetDuty", { On = not ctx.Profile.Job.OnDuty }).ok then
+		-- Schichtsystem: Fraktion = laufende Schicht; beenden geht jederzeit (Rang bleibt gespeichert)
+		local stop = UI.button(row, "SCHICHT BEENDEN", "danger", { Size = UDim2.new(0.5, -4, 1, 0), TextSize = 13 })
+		stop.MouseButton1Click:Connect(function()
+			if ctx.Request("Job.EndShift").ok then
 				reopen()
 			end
 		end)
-		local resign = UI.button(row, "FRAKTION VERLASSEN", "danger", { Size = UDim2.new(0.5, -4, 1, 0), TextSize = 13 })
-		resign.MouseButton1Click:Connect(function()
-			if ctx.Request("Job.Resign").ok then
-				reopen()
-			end
-		end)
+		UI.label(row, "Rang und Dienstzeit bleiben gespeichert.", 12, { TextColor3 = T.Muted, Size = UDim2.new(0.5, -4, 1, 0) })
+	else
+		UI.label(cur, "Polizei, Rettungsdienst, Feuerwehr: Schicht am Empfang der Wache beginnen.", 13, { TextColor3 = T.Muted, Position = UDim2.new(0, 0, 0, 76) })
 	end
 
 	-- Zivile Rollen
@@ -82,7 +80,7 @@ function J.Open(ctx)
 		UI.stroke(card, T.Stroke)
 		UI.pad(card, 12)
 		UI.new("Frame", { BorderSizePixel = 0, BackgroundColor3 = fac.Color, Size = UDim2.new(0, 3, 1, 0), Position = UDim2.new(0, -6, 0, 0), Parent = card })
-		UI.label(card, fac.Name .. (fac.Whitelisted and "   (Zuweisung durch Leitung)" or "   (frei waehlbar)"), 15, { Font = T.FontBold })
+		UI.label(card, fac.Name .. (id == "Civilian" and "   (frei waehlbar)" or "   (Schicht am Empfang)"), 15, { Font = T.FontBold })
 		for i, r in ipairs(fac.Ranks) do
 			UI.label(card, string.format("%d. %s  -  %s", i, r.Name, F.money(r.Salary)), 13, { TextColor3 = T.Muted, Position = UDim2.new(0, 10, 0, 4 + i * 20) })
 		end

@@ -24,7 +24,7 @@ local ICONS = {
 	Phone = "📱", Flashlight = "🔦", Wrench = "🔧", Handcuffs = "⛓", CarKey = "🔑", HouseKey = "🗝",
 	Bandage = "🩹", Medkit = "🧰", Defibrillator = "❤", IDCard = "🆔", DriversLicense = "🚗", WeaponLicense = "📜",
 	Cookie = "🍪", RushEnergy = "🥫", MarkedCash = "💵", StolenJewelry = "💎", LootWatch = "⌚", LootNecklace = "📿",
-	LootRing = "💍", LootBracelet = "💫", LootEarrings = "💎", GoldBar = "💰", BankBomb = "💣", Watch = "⌚", GoldRing = "💍",
+	LootRing = "💍", LootBracelet = "💫", LootEarrings = "💎", GoldBar = "💰", BankBomb = "💣", VaultDrill = "🔩", Watch = "⌚", GoldRing = "💍",
 	Necklace = "📿", DiamondEarrings = "💎", BaseballBat = "🏏", PoliceBaton = "🥢", PoliceTaser = "⚡", Crowbar = "🔨",
 	Hammer = "🔨", Toolbox = "🧰", RepairKit = "🛠", Umbrella = "☂", Sunscreen = "🧴", Batteries = "🔋", CinemaTicket = "🎟",
 	VIPPass = "🎫", GymPass = "🏋", Basketball = "🏀", Surfboard = "🏄", Sunglasses = "🕶", Book = "📕", Flowers = "💐", Toy = "🧸",
@@ -77,8 +77,14 @@ local function actionOf(id, def)
 			ctxRef.Request("Inventory.Use", { ItemId = id })
 		end
 	end
+	if id == "VaultDrill" then
+		return "An der Tresortuer ansetzen (G halten)", nil
+	end
+	if id == "Crowbar" then
+		return "Am Geldautomaten ansetzen (G halten)", nil
+	end
 	if id == "BankBomb" then
-		return "An der Tresortuer anbringen", nil
+		return "An der Haustuer der Villa anbringen (nachts)", nil
 	end
 	if def.Category == "Loot" or def.Category == "Valuables" then
 		return "Beim Hehler verkaufen", nil

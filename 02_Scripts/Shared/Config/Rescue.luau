@@ -25,11 +25,11 @@ Rescue.Fire = {
 	Uniform = {
 		Prefix = "FD_",
 		Torso = Color3.fromRGB(176, 140, 80), Legs = Color3.fromRGB(150, 118, 66),
+		-- Einsatzjacke + Hose (Bunker Gear) aus dem Creator Store, Reflexstreifen sind aufgedruckt
+		Shirt = 406844832, Pants = 406844886,
 		Parts = {
 			{ "Helmet", "HatAttachment", Vector3.new(1.5, 0.6, 1.7), Color3.fromRGB(30, 30, 34), "SmoothPlastic", CFrame.new(0, -0.1, 0) },
 			{ "HelmetShield", "HatAttachment", Vector3.new(0.6, 0.5, 0.08), Color3.fromRGB(214, 172, 74), "Foil", CFrame.new(0, -0.15, -0.86) },
-			{ "ReflectorChest", "BodyFrontAttachment", Vector3.new(2.05, 0.25, 0.08), Color3.fromRGB(210, 255, 90), "Neon", CFrame.new(0, -0.55, 0.06) },
-			{ "ReflectorBack", "BodyBackAttachment", Vector3.new(2.05, 0.25, 0.08), Color3.fromRGB(210, 255, 90), "Neon", CFrame.new(0, -0.55, -0.06) },
 			{ "AirTank", "BodyBackAttachment", Vector3.new(0.7, 1.4, 0.6), Color3.fromRGB(200, 200, 206), "Metal", CFrame.new(0, 0, -0.35) },
 			{ "Radio", "LeftCollarAttachment", Vector3.new(0.3, 0.5, 0.2), Color3.fromRGB(30, 30, 32), "Plastic", CFrame.new(0, -0.2, 0.25) },
 		},
@@ -57,11 +57,10 @@ Rescue.EMS = {
 	Uniform = {
 		Prefix = "EM_",
 		Torso = Color3.fromRGB(40, 46, 60), Legs = Color3.fromRGB(28, 32, 42),
+		-- EMS-Poloshirt (gelb/schwarz) + dunkle Hose aus dem Creator Store
+		Shirt = 1924696605, Pants = 2703169402,
 		Parts = {
 			{ "Cap", "HatAttachment", Vector3.new(1.3, 0.42, 1.4), Color3.fromRGB(28, 32, 42), "Fabric", CFrame.new(0, -0.15, 0) },
-			{ "StarOfLife", "BodyFrontAttachment", Vector3.new(0.45, 0.45, 0.08), Color3.fromRGB(40, 110, 230), "SmoothPlastic", CFrame.new(-0.35, -0.3, 0.05) },
-			{ "ReflectorChest", "BodyFrontAttachment", Vector3.new(2.05, 0.22, 0.08), Color3.fromRGB(220, 255, 90), "Neon", CFrame.new(0, -0.6, 0.06) },
-			{ "ReflectorBack", "BodyBackAttachment", Vector3.new(2.05, 0.22, 0.08), Color3.fromRGB(220, 255, 90), "Neon", CFrame.new(0, -0.6, -0.06) },
 			{ "Radio", "LeftCollarAttachment", Vector3.new(0.3, 0.5, 0.2), Color3.fromRGB(30, 30, 32), "Plastic", CFrame.new(0, -0.2, 0.25) },
 		},
 	},

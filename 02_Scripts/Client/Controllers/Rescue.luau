@@ -84,9 +84,15 @@ function R.Open(ctx, opts)
 		UI.stat(grid, "Kraefte im Dienst", tostring(onDuty))
 		local row = UI.new("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 160), Size = UDim2.new(1, 0, 0, 42), Parent = body })
 		UI.list(row, 10, true)
-		local dutyBtn = UI.button(row, d.OnDuty and "DIENST BEENDEN" or "DIENST ANTRETEN", d.OnDuty and "danger" or "primary", { Size = UDim2.new(0.34, 0, 1, 0) })
+		local dutyBtn = UI.button(row, d.OnDuty and "SCHICHT BEENDEN" or "SCHICHT WAEHLEN", d.OnDuty and "danger" or "primary", { Size = UDim2.new(0.34, 0, 1, 0) })
 		dutyBtn.MouseButton1Click:Connect(function()
 			if ctx.Request("Job.SetDuty", { On = not d.OnDuty }).ok then
+				if d.OnDuty then
+					-- Schicht beendet: Dashboard gibt es nur im Dienst
+					R.Close()
+					ctx.Closed("Rescue")
+					return
+				end
 				reopen()
 			end
 		end)

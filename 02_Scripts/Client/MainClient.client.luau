@@ -223,6 +223,8 @@ Push.OnClientEvent:Connect(function(kind, data)
 		ctx.Open("Bank")
 	elseif kind == "OpenShop" then
 		ctx.Open("Shop", data)
+	elseif kind == "OpenShift" then
+		ctx.Open("Shift", data)
 	elseif kind == "OpenJobs" then
 		ctx.Open("Jobs")
 	elseif kind == "Dialog" then

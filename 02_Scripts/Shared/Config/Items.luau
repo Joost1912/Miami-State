@@ -68,7 +68,7 @@ Items.Defs = {
 	Screwdriver = { Name = "Schraubendreher-Set", Category = "Tools", Stack = 1, Desc = "Schlitz und Kreuz." },
 	DuctTape = { Name = "Panzerband", Category = "Tools", Stack = 5, Desc = "Haelt fast alles zusammen." },
 	Toolbox = { Name = "Werkzeugkasten", Category = "Tools", Stack = 1, Desc = "Gefuellter Werkzeugkasten." },
-	Crowbar = { Name = "Brechstange", Category = "Tools", Stack = 1, Desc = "Schweres Werkzeug." },
+	Crowbar = { Name = "Brechstange", Category = "Tools", Stack = 1, Desc = "Schweres Werkzeug. Damit lassen sich auch Geldautomaten aufbrechen (G halten, illegal)." },
 	RepairKit = { Name = "Reparaturset", Category = "Tools", Stack = 3, Desc = "Fuer kleinere Reparaturen an Fahrzeugen (Funktion folgt)." },
 	-- Beute aus Ueberfaellen (Prompt 09): illegal, beim Hehler zu Bargeld, von der Polizei beschlagnahmbar
 	MarkedCash = { Name = "Markierte Geldbuendel", Category = "Loot", Stack = 120, Illegal = true, Value = 100, Desc = "Je $100, aus einem Banktresor. Nur beim Hehler verwertbar - die Polizei sucht danach." },
@@ -81,7 +81,8 @@ Items.Defs = {
 	LootEarrings = { Name = "Ohrringe (gestohlen)", Category = "Loot", Stack = 10, Illegal = true, Value = 550, Desc = "Aus einer Juwelier-Vitrine. Nur beim Hehler verwertbar." },
 	GoldBar = { Name = "Goldbarren", Category = "Loot", Stack = 8, Illegal = true, Value = 2500, Desc = "Aus dem Tresor der Miami State Bank. Nur beim Hehler verwertbar." },
 	-- Prompt 15: illegale Gegenstaende (nur beim Dealer). Illegal = immer beschlagnahmbar, Verlust bei Inhaftierung
-	BankBomb = { Name = "Sprengsatz", Category = "Tools", Stack = 2, Illegal = true, Desc = "Oeffnet den Tresor der Miami State Bank oder die Haustuer der Villa Del Mar (nachts). Anbringen mit E halten." },
+	BankBomb = { Name = "Sprengsatz", Category = "Tools", Stack = 2, Illegal = true, Desc = "Sprengt die Haustuer der Villa Del Mar auf (nachts). Anbringen mit E halten." },
+	VaultDrill = { Name = "Tresorbohrer", Category = "Tools", Stack = 2, Illegal = true, Desc = "Bohrt die Tresortuer der Miami State Bank auf (G halten, 30 Sekunden). Nach 20 Sekunden geht ein stiller Alarm an die Polizei - sie kann den Bohrer abbauen." },
 	ViperPistol = { Name = "Viper .50", Category = "Weapons", Stack = 1, Illegal = true, Weapon = { Ammo = "Ammo50", Mag = 7, Class = "Handgun" }, Desc = "Schwere Pistole vom Schwarzmarkt (Spielgegenstand)." },
 	MP5 = { Name = "MP5", Category = "Weapons", Stack = 1, Illegal = true, Weapon = { Ammo = "Ammo9mm", Mag = 30, Class = "SMG" }, Desc = "Maschinenpistole vom Schwarzmarkt (Spielgegenstand)." },
 	MicroSMG = { Name = "Micro-SMG", Category = "Weapons", Stack = 1, Illegal = true, Weapon = { Ammo = "Ammo9mm", Mag = 20, Class = "SMG" }, Desc = "Kompakte Maschinenpistole vom Schwarzmarkt (Spielgegenstand)." },

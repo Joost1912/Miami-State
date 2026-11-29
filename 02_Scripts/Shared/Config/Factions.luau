@@ -25,7 +25,7 @@ Factions.Police = {
 	Name = "Miami State Police",
 	Short = "MSP",
 	Color = Color3.fromRGB(60, 120, 255),
-	Whitelisted = true,
+	Whitelisted = false, -- Schicht am Empfang fuer alle offen (Factions.Shifts)
 	DutyRequired = true, -- Gehalt nur im Dienst
 	DutyLocation = "PoliceDuty", -- Dienstantritt nur am Dienst-Terminal der Wache
 	Ranks = {
@@ -56,7 +56,7 @@ Factions.Fire = {
 	Name = "Miami State Fire Department",
 	Short = "MSFD",
 	Color = Color3.fromRGB(255, 80, 60),
-	Whitelisted = true,
+	Whitelisted = false, -- Schicht am Empfang fuer alle offen (Factions.Shifts)
 	DutyRequired = true,
 	DutyLocation = "FireDuty", -- Dienstantritt nur an der Feuerwache
 	Ranks = {
@@ -84,7 +84,7 @@ Factions.EMS = {
 	Name = "Miami State EMS",
 	Short = "EMS",
 	Color = Color3.fromRGB(240, 244, 255),
-	Whitelisted = true,
+	Whitelisted = false, -- Schicht am Empfang fuer alle offen (Factions.Shifts)
 	DutyRequired = true,
 	DutyLocation = "EMSDuty", -- Dienstantritt nur im Krankenhaus
 	Ranks = {
@@ -103,6 +103,53 @@ Factions.EMS = {
 		[5] = { "Faction.Fire" },
 	},
 	LegacyRankMap = { [1] = 1, [2] = 2, [3] = 4, [4] = 5 },
+}
+
+-- Schichten (offen fuer alle): Am Empfang der Wache Abteilung waehlen -> Schicht starten (Uniform + Ausruestung).
+-- Schicht beenden am Empfang oder jederzeit im Menue -> wieder Zivilist. Rang und Dienstzeit bleiben gespeichert
+-- (Profil FactionData[Fraktion].Rank). Neue Spieler beginnen mit StartRank. Befoerderung automatisch nach
+-- Dienststunden (AutoPromote: [Rang] = Stunden gesamt, nur bis zum hoechsten dort genannten Rang),
+-- hoehere Raenge vergibt die Leitung. Abteilungen werden ueber den Rang freigeschaltet.
+-- Uniform je Abteilung: nil = Standard-Uniform der Fraktion, Plain = keine Uniform (Zivil), sonst Anpassung
+-- { Torso, Legs, Shirt, Pants (Bild-IDs), CapColor, Add = { zusaetzliche Teile wie in UniformService }, Drop = { Namen entfernter Teile } }.
+local rgb = Color3.fromRGB
+Factions.Shifts = {
+	Police = {
+		Desk = "Polizeiwache - Empfang", StartRank = 2,
+		AutoPromote = { [3] = 2, [4] = 5 },
+		Departments = {
+			{ Id = "Patrol", Name = "Streife", Icon = "🚓", Color = rgb(60, 120, 255), MinRank = 1,
+				Desc = "Streifendienst in der ganzen Stadt: Notrufe, Verkehrskontrollen, Festnahmen." },
+			{ Id = "Traffic", Name = "Verkehrspolizei", Icon = "🚦", Color = rgb(250, 200, 60), MinRank = 3,
+				Desc = "Schwerpunkt Strassenverkehr: Kontrollen, Unfallaufnahme, Strafzettel. Warnweste und weisse Muetze.",
+				Uniform = { Add = { { "TrafficVest", "BodyFrontAttachment", Vector3.new(2.1, 1.7, 0.12), rgb(230, 255, 70), "Fabric", CFrame.new(0, -0.1, 0.02) } }, CapColor = rgb(240, 240, 244) } },
+			{ Id = "Detective", Name = "Zivilfahndung", Icon = "🕶", Color = rgb(150, 156, 170), MinRank = 4,
+				Desc = "Ermittlungen in Zivilkleidung - ohne Uniform, nur mit Dienstmarke am Guertel.",
+				Uniform = { Plain = true } },
+		},
+	},
+	EMS = {
+		Desk = "Krankenhaus - Empfang", StartRank = 2,
+		AutoPromote = { [3] = 3 },
+		Departments = {
+			{ Id = "Ambulance", Name = "Rettungsdienst", Icon = "🚑", Color = rgb(80, 200, 255), MinRank = 1,
+				Desc = "Mit dem Rettungswagen zu Verletzten: untersuchen, versorgen, ins Krankenhaus bringen." },
+			{ Id = "Doctor", Name = "Notarzt", Icon = "🩺", Color = rgb(240, 80, 90), MinRank = 3,
+				Desc = "Notarztdienst mit Einsatzfahrzeug - fuer schwere Faelle. Erkennbar an der roten Muetze.",
+				Uniform = { CapColor = rgb(200, 40, 50) } },
+		},
+	},
+	Fire = {
+		Desk = "Feuerwache - Empfang", StartRank = 1,
+		AutoPromote = { [2] = 2, [3] = 5 },
+		Departments = {
+			{ Id = "Engine", Name = "Loeschzug", Icon = "🚒", Color = rgb(255, 80, 60), MinRank = 1,
+				Desc = "Braende loeschen mit Loeschfahrzeug, Strahlrohr und Feuerloescher." },
+			{ Id = "Rescue", Name = "Technische Rettung", Icon = "🛠", Color = rgb(255, 150, 40), MinRank = 2,
+				Desc = "Hilfeleistung mit dem Ruestwagen: Unfaelle, eingeklemmte Personen. Dunkle Wachen-Uniform mit Helm.",
+				Uniform = { Shirt = 4292395658, Pants = 4292440627, Drop = { "AirTank" } } },
+		},
+	},
 }
 
 -- Zuordnung Spawnpunkt-Gruppe (Attribut "RequiredJob" an VehicleSpawnPads) -> Fraktion

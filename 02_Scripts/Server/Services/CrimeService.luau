@@ -2,7 +2,7 @@
 -- * Juwelier: Vitrinen (Tag "Destructible", DKind "JewelCase") mit F einschlagen (DestructionService) -> Schmuckstuecke
 --   (Tag "JewelItem", Attribut ItemId) einzeln entnehmen -> jedes Stueck einmal, eigenes Beute-Item. Vitrine 10 Min. gesperrt,
 --   danach Glas + Schmuck zurueck. Erste zerbrochene Vitrine: Fahndungssterne + PD-Meldung (nur Polizei im Dienst).
--- * Bank: Sprengsatz (Item BankBomb, nur beim Dealer) am Tresor anbringen -> Zuendzeit -> Tresor offen -> Beute einzeln:
+-- * Bank: Tresorbohrer (Item VaultDrill, Schwarzmarkt) an der Tresortuer ansetzen -> stiller Alarm -> Tresor offen -> Beute einzeln:
 --   Bargeld (Schwarzgeld), Goldbarren, Schmuck. Alarm, Einsatz in der Leitstelle, Sterne. Tresor nach Abklingzeit zurueck.
 -- * Hehler: kauft Beute (Config.Items Value, Abschlag Crime.Fence.Cut, Stundenlimit). Erloes ueber WantedService:
 --   mit Sternen als Schwarzgeld zurueckgehalten, ohne Sterne direkt aufs Konto.
@@ -26,6 +26,8 @@ local bank = { State = "Ready", Crew = {}, CallId = nil }
 local jeweler = { CallId = nil, BrokenAt = 0 }
 local rng = Random.new()
 local lootAllowed -- unten definiert, gilt fuer Bank, Juwelier und Villa
+local openVault -- unten definiert (Sprengsatz und Bohrer)
+local drillRig, drillToken -- sichtbarer Bohrer-Staender vor der Tresortuer (Klon aus ServerStorage.HeistProps)
 local providers = { Active = {}, Inside = {}, Reset = {} } -- weitere Tatorte (z. B. VillaHeistService)
 
 function CrimeService.Init(services)
@@ -400,7 +402,7 @@ local function publishBank()
 	st:SetAttribute("LootTaken", taken)
 	st:SetAttribute("GateOpen", bank.GateOpen == true)
 	st:SetAttribute("State", bank.State)
-	st:SetAttribute("Alarm", bank.State == "Fuse" or bank.State == "Open")
+	st:SetAttribute("Alarm", bank.State == "Fuse" or bank.State == "Open" or (bank.State == "Drill" and not bank.Silent))
 	st:SetAttribute("CallId", bank.CallId or 0)
 	st:SetAttribute("FuseAt", bank.FuseAt or 0)
 	local n = 0
@@ -409,10 +411,23 @@ local function publishBank()
 	end
 	st:SetAttribute("CrewCount", n)
 	st:SetAttribute("CooldownUntil", bank.CooldownUntil or 0)
+	-- Sprengsatz/Bohrer nur anbieten, solange der Tresor zu und bereit ist (nicht waehrend Bohrer/Zuendung/offen)
+	local vm = bankModel()
+	for _, n in ipairs({ "BombSpot", "DrillSpot" }) do
+		local spot = vm and vm:FindFirstChild(n)
+		local pr = spot and spot:FindFirstChild("InteractPrompt")
+		if pr then
+			pr.Enabled = bank.State == "Ready"
+		end
+	end
 end
 
 local function resetBank()
-	bank.State, bank.Crew, bank.CallId, bank.FuseAt = "Ready", {}, nil, nil
+	bank.State, bank.Crew, bank.CallId, bank.FuseAt, bank.Silent = "Ready", {}, nil, nil, nil
+	if drillRig then
+		drillRig:Destroy()
+		drillRig, drillToken = nil, nil
+	end
 	-- niemand wird im Tresor eingesperrt: Spieler im Raum kommen vor die Tuer
 	local zone, v = bankZone(), bankModel()
 	local door = v and v:FindFirstChild("VaultDoor", true)
@@ -435,28 +450,180 @@ local function resetBank()
 	publishBank()
 end
 
-local function plantBomb(player, inst)
+-- gemeinsame Pruefungen fuer Sprengsatz und Bohrer (false + Meldung an den Spieler, wenn nicht moeglich)
+local function bankStartAllowed(player, item, itemText)
 	local ok, why = CrimeService.Eligible(player)
 	if not ok then
-		return S.Push(player, "Notify", { Text = why, Kind = "error" })
+		S.Push(player, "Notify", { Text = why, Kind = "error" })
+		return false
 	end
 	if bank.State ~= "Ready" then
-		return S.Push(player, "Notify", { Text = bank.State == "Cooldown" and string.format("Der Tresor ist leer - in %d Min. wieder gefuellt", math.ceil(((bank.CooldownUntil or 0) - os.time()) / 60)) or "Der Tresor ist bereits offen", Kind = "error" })
+		local text = bank.State == "Cooldown" and string.format("Der Tresor ist leer - in %d Min. wieder gefuellt", math.ceil(((bank.CooldownUntil or 0) - os.time()) / 60))
+			or bank.State == "Drill" and "Am Tresor wird bereits gebohrt"
+			or "Der Tresor ist bereits offen"
+		S.Push(player, "Notify", { Text = text, Kind = "error" })
+		return false
 	end
 	if policeOnDuty() < minPolice(Crime.Bank.MinPolice) then
-		return S.Push(player, "Notify", { Text = string.format("Zu wenig Polizei im Dienst (%d noetig)", minPolice(Crime.Bank.MinPolice)), Kind = "error" })
+		S.Push(player, "Notify", { Text = string.format("Zu wenig Polizei im Dienst (%d noetig)", minPolice(Crime.Bank.MinPolice)), Kind = "error" })
+		return false
 	end
 	local d = S.DataService.Get(player)
 	local cd = d.Crime.Cooldowns.Bank or 0
 	if cd > os.time() then
-		return S.Push(player, "Notify", { Text = string.format("Du musst noch %d Min. warten", math.ceil((cd - os.time()) / 60)), Kind = "error" })
+		S.Push(player, "Notify", { Text = string.format("Du musst noch %d Min. warten", math.ceil((cd - os.time()) / 60)), Kind = "error" })
+		return false
 	end
 	local hours = ((d.Stats.PlayTime or 0) + (player:GetAttribute("SessionStart") and (os.time() - player:GetAttribute("SessionStart")) or 0)) / 3600
 	if Crime.Bank.MinPlayHours and hours < Crime.Bank.MinPlayHours and not RunService:IsStudio() then
-		return S.Push(player, "Notify", { Text = string.format("Erst ab %d Stunde(n) Spielzeit", Crime.Bank.MinPlayHours), Kind = "error" })
+		S.Push(player, "Notify", { Text = string.format("Erst ab %d Stunde(n) Spielzeit", Crime.Bank.MinPlayHours), Kind = "error" })
+		return false
 	end
-	if S.InventoryService.Count(player, Crime.Bank.BombItem) < 1 then
-		return S.Push(player, "Notify", { Text = "Du brauchst einen Sprengsatz (Schwarzmarkt)", Kind = "error" })
+	if S.InventoryService.Count(player, item) < 1 then
+		S.Push(player, "Notify", { Text = "Du brauchst " .. itemText .. " (Schwarzmarkt)", Kind = "error" })
+		return false
+	end
+	return true
+end
+
+-- Bohrer --------------------------------------------------------------------------------------------------------
+local function removeDrillRig()
+	drillToken = nil
+	if drillRig then
+		drillRig:Destroy()
+		drillRig = nil
+	end
+end
+
+local function drillAlarm()
+	if bank.State ~= "Drill" or not bank.Silent then
+		return
+	end
+	bank.Silent = false
+	local v = bankModel()
+	local pos = v and v:GetPivot().Position or Vector3.zero
+	local call = CrimeService.Alert("Bank", Crime.Bank.CallCategory, Crime.Bank.CallName, pos, "Stiller Alarm: Erschuetterung an der Tresortuer - es wird gebohrt", 30)
+	bank.CallId = call and call.Id
+	publishBank()
+end
+
+local function startDrill(player, inst)
+	if not bankStartAllowed(player, Crime.Bank.DrillItem, "einen Tresorbohrer") then
+		return
+	end
+	bank.State = "Drill"
+	local removed = S.InventoryService.Remove(player, Crime.Bank.DrillItem, 1, "Bank")
+	if not removed then
+		bank.State = "Ready"
+		return
+	end
+	S.DataService.Mutate(player, "BankCooldown", function(dd)
+		dd.Crime.Cooldowns.Bank = os.time() + Crime.Bank.PlayerCooldown
+	end)
+	bank.Crew = { [player] = true }
+	bank.Silent = true
+	bank.FuseAt = os.time() + Crime.Bank.DrillSeconds
+	S.WantedService.Crime(player, "Bank", "Bankueberfall")
+	publishBank()
+	S.Push(player, "Notify", { Text = string.format("Bohrer laeuft - %d Sekunden. Stiller Alarm nach kurzer Zeit!", Crime.Bank.DrillSeconds), Kind = "warning" })
+	S.Log("Heist", player, nil, "Bank: Bohrer angesetzt")
+	-- sichtbarer Bohrer mit Funken, Rauch und Geraeusch
+	removeDrillRig()
+	local props = game:GetService("ServerStorage"):FindFirstChild("HeistProps")
+	local tpl = props and props:FindFirstChild("BankDrillRig")
+	local token = {}
+	drillToken = token
+	local count
+	if tpl then
+		drillRig = tpl:Clone()
+		local base = drillRig.PrimaryPart or drillRig:FindFirstChild("RigBase")
+		for _, d in ipairs(drillRig:GetDescendants()) do
+			if d:IsA("ParticleEmitter") or d:IsA("Smoke") then
+				d.Enabled = true
+			elseif d:IsA("Sound") then
+				d.Looped = true
+				d.Playing = true
+			end
+		end
+		-- Polizei im Dienst kann den Bohrer abbauen
+		if base then
+			base:SetAttribute("InteractType", "BankDrillStop")
+			base:SetAttribute("InteractText", "Bohrer abbauen")
+			base:SetAttribute("ObjectText", "Tresorbohrer")
+			base:SetAttribute("HoldDuration", 4)
+			base:SetAttribute("Range", 8)
+			base:SetAttribute("PromptKey", "G")
+			local bb = Instance.new("BillboardGui")
+			bb.Size = UDim2.fromOffset(90, 30)
+			bb.StudsOffset = Vector3.new(0, 9, 0)
+			bb.AlwaysOnTop = true
+			bb.MaxDistance = 45
+			bb.Parent = base
+			count = Instance.new("TextLabel")
+			count.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+			count.BackgroundTransparency = 0.15
+			count.Size = UDim2.fromScale(1, 1)
+			count.Font = Enum.Font.GothamBlack
+			count.TextSize = 18
+			count.TextColor3 = Color3.fromRGB(255, 190, 60)
+			count.Parent = bb
+		end
+		drillRig.Parent = workspace
+		if base then
+			CollectionService:AddTag(base, "Interactable")
+		end
+	end
+	task.delay(Crime.Bank.SilentAlarm, drillAlarm)
+	task.spawn(function()
+		local lamp = drillRig and drillRig:FindFirstChild("RigLamp")
+		while drillToken == token and bank.State == "Drill" do
+			local left = math.max(0, (bank.FuseAt or 0) - os.time())
+			if count then
+				count.Text = string.format("%d:%02d", left // 60, left % 60)
+			end
+			if lamp then
+				lamp.Transparency = lamp.Transparency == 0 and 0.7 or 0
+			end
+			if left <= 0 then
+				break
+			end
+			task.wait(0.5)
+		end
+		if drillToken ~= token or bank.State ~= "Drill" then
+			return
+		end
+		removeDrillRig()
+		if bank.Silent then
+			drillAlarm()
+		end
+		S.DestructionService.PlaySound(inst, Crime.Sounds.Punch, Crime.Sounds.Volume.Metal, 0.5)
+		openVault("Tresortuer aufgebohrt!")
+	end)
+end
+
+-- Polizei baut den Bohrer ab: Tresor bleibt zu, Ueberfall gescheitert
+local function stopDrill(player)
+	if bank.State ~= "Drill" then
+		return
+	end
+	if not S.JobService.IsInFaction(player, "Police", true) then
+		return S.Push(player, "Notify", { Text = "Nur die Polizei im Dienst kann den Bohrer abbauen", Kind = "error" })
+	end
+	removeDrillRig()
+	bank.State, bank.Crew, bank.FuseAt, bank.Silent = "Ready", {}, nil, nil
+	publishBank()
+	S.Push(player, "Notify", { Text = "Bohrer abgebaut - der Tresor ist gesichert", Kind = "success" })
+	S.RadioService.Broadcast("DISP", string.format("#%s Miami State Bank: Bohrer sichergestellt, Tresor zu.", tostring(bank.CallId or "-")))
+	if bank.CallId then
+		S.DispatchService.CloseSystem(bank.CallId, "Bohrer sichergestellt")
+		bank.CallId = nil
+	end
+	S.Log("Heist", player, nil, "Bank: Bohrer abgebaut")
+end
+
+local function plantBomb(player, inst)
+	if not bankStartAllowed(player, Crime.Bank.BombItem, "einen Sprengsatz") then
+		return
 	end
 	-- atomar: Zustand zuerst setzen (kein doppeltes Ausloesen), dann Sprengsatz verbrauchen
 	bank.State = "Fuse"
@@ -541,14 +708,20 @@ local function plantBomb(player, inst)
 			S.MedicalService.Damage(p, 30, "Explosion")
 		end
 	end
+	openVault("Tresor gesprengt!")
+end
+
+-- Tresor ist offen (nach Sprengung oder Bohrung): Beute frei, Abklingzeit, Ende nach 6 Minuten
+openVault = function(radioText)
 	setVaultDoor(true)
 	bank.State = "Open"
+	bank.Silent = false
 	setGate(false) -- Kaefig bleibt zu, bis er aufgebrochen wird
 	for _, p in ipairs(lootSpots()) do
 		setLoot(p, not p:GetAttribute("Taken"))
 	end
 	publishBank()
-	S.RadioService.Broadcast("DISP", string.format("#%s Miami State Bank: Tresor gesprengt!", tostring(bank.CallId or "-")))
+	S.RadioService.Broadcast("DISP", string.format("#%s Miami State Bank: %s", tostring(bank.CallId or "-"), radioText))
 	-- Abklingzeit: danach Tresor wieder zu und gefuellt
 	bank.CooldownUntil = os.time() + Crime.Bank.Cooldown
 	task.delay(Crime.Bank.Cooldown, function()
@@ -656,9 +829,10 @@ local function takeBankLoot(player, spot)
 		S.WantedService.Raise(player, Crime.Stars.Bank, "Bankueberfall")
 	end
 	publishBank()
-	if kind == "Cash" then
-		local amount = math.floor(rng:NextInteger(Crime.Bank.CashBundle[1], Crime.Bank.CashBundle[2]) / 10) * 10
-		local got, where = S.WantedService.AddIllegalIncome(player, amount, "Banktresor (Bargeld)")
+	if kind == "Cash" or kind == "Cart" then
+		local range = kind == "Cart" and Crime.Bank.CartBundle or Crime.Bank.CashBundle
+		local amount = math.floor(rng:NextInteger(range[1], range[2]) / 10) * 10
+		local got, where = S.WantedService.AddIllegalIncome(player, amount, kind == "Cart" and "Banktresor (Geldwagen)" or "Banktresor (Bargeld)")
 		S.Push(player, "Notify", { Text = string.format("+$%d%s", got, where == "black" and " Schwarzgeld" or ""), Kind = "warning" })
 		S.Log("Heist", player, nil, "Bank Bargeld $" .. got)
 	else
@@ -776,14 +950,14 @@ end
 -- Polizei / Status -----------------------------------------------------------------------------------------------
 function CrimeService.ActiveForPolice()
 	local list = {}
-	if bank.State == "Fuse" or bank.State == "Open" then
+	if bank.State == "Fuse" or bank.State == "Open" or (bank.State == "Drill" and not bank.Silent) then
 		local n = 0
 		for _ in pairs(bank.Crew) do
 			n += 1
 		end
 		local bm = bankModel()
 		local bp = bm and bm:GetPivot().Position or Vector3.zero
-		table.insert(list, { Id = "Bank", Name = Crime.Bank.Name, State = bank.State == "Fuse" and "Sprengsatz scharf" or "Tresor offen", Crew = n, CallId = bank.CallId, X = bp.X, Z = bp.Z })
+		table.insert(list, { Id = "Bank", Name = Crime.Bank.Name, State = bank.State == "Fuse" and "Sprengsatz scharf" or bank.State == "Drill" and "Tresor wird aufgebohrt" or "Tresor offen", Crew = n, CallId = bank.CallId, X = bp.X, Z = bp.Z })
 	end
 	if os.time() - jeweler.BrokenAt < 180 then
 		local jp = Vector3.zero
@@ -805,7 +979,7 @@ function CrimeService.ActiveForPolice()
 end
 
 function CrimeService.IsCrew(player)
-	return bank.Crew[player] == true and (bank.State == "Fuse" or bank.State == "Open") and inZone(player, bankZone(), 10)
+	return bank.Crew[player] == true and (bank.State == "Fuse" or bank.State == "Drill" or bank.State == "Open") and inZone(player, bankZone(), 10)
 end
 
 -- Im Tresorraum wird keine Login-Position gespeichert (die Tuer kann beim naechsten Betreten zu sein)
@@ -909,7 +1083,10 @@ function CrimeService.Start()
 	publishJewel()
 	S.InteractionService.Register("JewelTake", takeJewel)
 	S.InteractionService.Register("BankGate", breakGate)
-	S.InteractionService.Register("BankPlant", plantBomb)
+	-- Sprengsatz an der Bank abgeschafft: der Tresor geht nur noch mit dem Bohrer auf (plantBomb bleibt fuer spaeter)
+	local _ = plantBomb
+	S.InteractionService.Register("BankDrill", startDrill)
+	S.InteractionService.Register("BankDrillStop", stopDrill)
 	S.InteractionService.Register("BankLoot", takeBankLoot)
 	S.InteractionService.Register("Fence", function(player)
 		S.Push(player, "OpenFence", CrimeService.FenceOffer(player))

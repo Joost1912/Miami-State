@@ -50,7 +50,7 @@ Shops.Catalogs = {
 	Dealer = {
 		Title = "Strassenhaendler", Subtitle = "Schwarzmarkt - nur Bargeld, keine Fragen", Kind = "Dealer", Icon = "🕶", Color = rgb(150, 60, 70),
 		CashOnly = true, Requires = { "NotOnDuty" },
-		Info = "Ware vom Schwarzmarkt ist illegal. Bei einer Festnahme ist alles weg. Der Sprengsatz oeffnet den Tresor der Miami State Bank.",
+		Info = "Ware vom Schwarzmarkt ist illegal. Bei einer Festnahme ist alles weg. Der Tresorbohrer oeffnet den Tresor der Miami State Bank, der Sprengsatz die Haustuer der Villa Del Mar. Geldautomaten lassen sich mit einer Brechstange (Baumarkt) aufbrechen.",
 		Items = {
 			{ Id = "ViperPistol", Price = 4200 },
 			{ Id = "MicroSMG", Price = 6500 },
@@ -59,6 +59,7 @@ Shops.Catalogs = {
 			{ Id = "Ammo50", Price = 140, Pack = 7 },
 			{ Id = "Ammo9mm", Price = 110, Pack = 30 },
 			{ Id = "Ammo12g", Price = 80, Pack = 6 },
+			{ Id = "VaultDrill", Price = 8000 },
 			{ Id = "BankBomb", Price = 12000 },
 		},
 	},

@@ -50,7 +50,7 @@ end
 -- Services laden
 local S = { Push = push, Log = log, Format = require(Shared.Format), Remotes = { Request = Request, Push = PushRemote, VehicleControl = VehicleControl, FireSpray = FireSpray } }
 -- Prompt 10: DealershipService (Autohaus/Garage/Tuning), PropertyService (Apartments), ActivityService (Downtown)
-for _, name in ipairs({ "DataService", "EconomyService", "InventoryService", "JobService", "PayrollService", "CharacterService", "InteractionService", "ShopService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VillaHeistService", "VendingService", "DealerService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
+for _, name in ipairs({ "DataService", "EconomyService", "InventoryService", "JobService", "PayrollService", "CharacterService", "InteractionService", "ShopService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VillaHeistService", "ATMRobService", "VendingService", "DealerService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
 	S[name] = require(ServicesFolder:WaitForChild(name))
 end
 S.DataService.SetPushRemote(PushRemote)
@@ -675,11 +675,38 @@ end
 
 -- Start
 S.DataService.Start()
-for _, name in ipairs({ "JobService", "PayrollService", "CharacterService", "InteractionService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VillaHeistService", "VendingService", "DealerService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
+for _, name in ipairs({ "JobService", "PayrollService", "CharacterService", "InteractionService", "VehicleService", "UniformService", "PoliceService", "RescueService", "RadioService", "DispatchService", "JusticeService", "FireService", "MedicalService", "PhoneService", "WeaponService", "ClothingService", "WantedService", "DestructionService", "MapPingService", "CrimeService", "VillaHeistService", "ATMRobService", "VendingService", "DealerService", "DealershipService", "PropertyService", "ActivityService", "WorkService", "BusinessService", "CommsService", "SocialService", "LottService", "GateService", "LoginService" }) do
 	S[name].Start()
+end
+
+-- Schichtsystem: Empfang (und Dienst-Terminal) oeffnet das Schichtfenster; im Dienst das bisherige Dashboard
+local function openShift(player, factionId)
+	local info = S.JobService.ShiftInfo(player, factionId)
+	if info then
+		push(player, "OpenShift", info)
+	end
+end
+S.InteractionService.Register("ShiftDesk", function(player, inst)
+	openShift(player, inst:GetAttribute("Faction"))
+end)
+A["Job.ShiftInfo"] = function(player, p)
+	local info = S.JobService.ShiftInfo(player, typeof(p) == "table" and p.Faction)
+	return info ~= nil, info == nil and "Unbekannt" or nil, info
+end
+A["Job.StartShift"] = function(player, p)
+	if typeof(p) ~= "table" then
+		return false, "Ungueltig"
+	end
+	return S.JobService.StartShift(player, p.Faction, p.Department)
+end
+A["Job.EndShift"] = function(player)
+	return S.JobService.EndShift(player)
 end
 -- Interaktionspunkte der Polizeiwache
 S.InteractionService.Register("PoliceDuty", function(player)
+	if not S.JobService.IsInFaction(player, "Police", true) then
+		return openShift(player, "Police")
+	end
 	push(player, "OpenPolice", {})
 end)
 S.InteractionService.Register("PoliceGarage", function(player)
@@ -694,6 +721,9 @@ end)
 -- Feuerwache und Krankenhaus
 for _, f in ipairs({ "Fire", "EMS" }) do
 	S.InteractionService.Register(f .. "Duty", function(player)
+		if not S.JobService.IsInFaction(player, f, true) then
+			return openShift(player, f)
+		end
 		push(player, "OpenRescue", { Faction = f })
 	end)
 	S.InteractionService.Register(f .. "Garage", function(player)
@@ -851,6 +881,21 @@ if game:GetService("RunService"):IsStudio() then
 		S.CrimeService._setTestMinPolice(minPolice)
 		return "MinPolice Test=" .. tostring(minPolice)
 	end
+	function C.Interact(path)
+		if typeof(path) == "Instance" then
+			S.InteractionService._fire(Players:GetPlayers()[1], path)
+			return "ok"
+		end
+		local inst = game
+		for part in string.gmatch(path, "[^%.]+") do
+			inst = inst and inst:FindFirstChild(part)
+		end
+		if not inst then
+			return "nicht gefunden: " .. path
+		end
+		S.InteractionService._fire(Players:GetPlayers()[1], inst)
+		return "ok"
+	end
 	function C.CrimeReset()
 		S.CrimeService._resetAll()
 		return "Bank/Vitrinen/Villa zurueckgesetzt"
@@ -951,6 +996,7 @@ if game:GetService("RunService"):IsStudio() then
 		S.DataService.Mutate(p, "Test", function(d)
 			d.Crime.Cooldowns.Bank = nil
 			d.Crime.Cooldowns.Villa = nil
+			d.Crime.Cooldowns.ATM = nil
 			d.Crime.CapEarned = math.max(0, (d.Crime.CapEarned or 0) - (capDelta or 0))
 			d.Crime.BlackMoney = 0
 			d.Record.WantedLevel, d.Record.WantedUntil, d.Record.Wanted, d.Record.WantedReason, d.Record.WantedRemaining = 0, 0, false, "", 0

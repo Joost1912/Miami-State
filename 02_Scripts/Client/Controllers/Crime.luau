@@ -399,6 +399,8 @@ function C.StartHeistHUD(ctx, folder)
 		local state = active:GetAttribute("State")
 		if (active.Name == "Bank" or active.Name == "Villa") and state == "Fuse" then
 			info.Text = string.format("Sprengung in %d s", math.max(0, (active:GetAttribute("FuseAt") or 0) - os.time()))
+		elseif active.Name == "Bank" and state == "Drill" then
+			info.Text = string.format("Bohrer: noch %d s", math.max(0, (active:GetAttribute("FuseAt") or 0) - os.time()))
 		elseif active.Name == "Bank" and state == "Open" and not active:GetAttribute("GateOpen") then
 			info.Text = "Gitter aufbrechen  ·  Beute " .. (active:GetAttribute("LootTaken") or 0) .. " / " .. (active:GetAttribute("LootTotal") or 0)
 		else
